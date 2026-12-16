@@ -50,7 +50,18 @@ export default function App() {
         </div>
       )}
 
-      {inGame && socket.gameView && socket.room ? (
+      {socket.autoJoiningRoom && !socket.room ? (
+        <div className="ali-table-bg flex min-h-dvh flex-col items-center justify-center px-4 text-center">
+          <div className="ali-parchment w-full max-w-sm rounded-3xl p-6">
+            <div className="font-storybook text-2xl text-[#4a2612]">
+              正在进入房间 {socket.autoJoiningRoom}...
+            </div>
+            <p className="mt-2 text-xs text-[#7c5938]">
+              正在为您同步牌桌与座位状态，请稍候片刻
+            </p>
+          </div>
+        </div>
+      ) : inGame && socket.gameView && socket.room ? (
         <GameTable
           view={socket.gameView}
           isHost={socket.room.hostId === socket.playerId}

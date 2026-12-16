@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { CARD_BACKS, ROLES } from '../../shared/cards';
 import type { GameView } from '../../shared/types';
 import { Card3D } from './Card3D';
+import { CountdownBar } from './CountdownBar';
 
 interface CharacterSelectModalProps {
   view: GameView;
@@ -152,9 +153,14 @@ export function CharacterSelectModal({
         )}
         </div>
 
-        {/* Sticky bottom confirm button so mobile never loses it below the fold! */}
+        {/* Sticky bottom confirm button + live countdown! */}
         {canPickNow && (
-          <div className="shrink-0 border-t-2 border-[#d79c3a]/50 bg-[#f6e5c3]/95 px-4 py-3 text-center">
+          <div className="shrink-0 space-y-2 border-t-2 border-[#d79c3a]/50 bg-[#f6e5c3]/95 px-4 py-3 text-center">
+            <CountdownBar
+              deadlineAt={view.actionDeadlineAt}
+              durationMs={view.actionDurationMs}
+              label="选将倒计时"
+            />
             <button
               type="button"
               disabled={!selectedId}

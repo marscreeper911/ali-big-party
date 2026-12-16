@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Check, ShieldAlert, Sparkles, X } from 'lucide-reac
 import { useEffect, useState } from 'react';
 import type { GameView, PendingPrompt, RespondPromptAction, Suit } from '../../shared/types';
 import { Card3D } from './Card3D';
+import { CountdownBar } from './CountdownBar';
 
 interface ActionOverlayProps {
   view: GameView;
@@ -62,6 +63,13 @@ export function ActionOverlay({ view, prompt, onRespond, onSound }: ActionOverla
         >
           <h3 className="font-storybook text-2xl text-[#4a2612]">📖 功课 · 挑选 1 张牌</h3>
           <p className="mt-1 text-xs text-[#7c5938]">{prompt.message}</p>
+          <div className="mt-2.5">
+            <CountdownBar
+              deadlineAt={prompt.timeoutAt ?? view.actionDeadlineAt}
+              durationMs={view.actionDurationMs ?? 30000}
+              label="选择剩余"
+            />
+          </div>
           <div className="mt-4 flex flex-wrap justify-center gap-3">
             {prompt.gongkeCards.map((c) => (
               <Card3D
@@ -98,6 +106,13 @@ export function ActionOverlay({ view, prompt, onRespond, onSound }: ActionOverla
           className="ali-parchment w-full max-w-xl rounded-3xl p-5 text-center"
         >
           <h3 className="font-storybook text-2xl text-[#4a2612]">{prompt.message}</h3>
+          <div className="mt-2.5">
+            <CountdownBar
+              deadlineAt={prompt.timeoutAt ?? view.actionDeadlineAt}
+              durationMs={view.actionDurationMs ?? 30000}
+              label="选择剩余"
+            />
+          </div>
 
           <div className="mt-4 space-y-4">
             {prompt.includeHand && victim.handCount > 0 && (
@@ -463,6 +478,13 @@ export function ActionOverlay({ view, prompt, onRespond, onSound }: ActionOverla
         animate={{ opacity: 1, scale: 1, y: 0 }}
         className="ali-parchment w-full max-w-md rounded-3xl p-5 text-center"
       >
+        <div className="mb-3">
+          <CountdownBar
+            deadlineAt={prompt.timeoutAt ?? view.actionDeadlineAt}
+            durationMs={view.actionDurationMs ?? 30000}
+            label="操作剩余"
+          />
+        </div>
         <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#f5cc68]/40 text-[#c83e2b]">
           {prompt.type === 'choose_tuzi_bagua' ? (
             <ShieldAlert className="h-6 w-6" />

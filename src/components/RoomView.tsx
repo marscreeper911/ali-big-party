@@ -104,11 +104,11 @@ export function RoomView({
   };
 
   return (
-    <div className="ali-table-bg flex min-h-dvh items-start sm:items-center justify-center px-3 pt-14 pb-10 sm:px-6 sm:py-6">
+    <div className="ali-table-bg flex min-h-dvh w-full max-w-full items-start sm:items-center justify-center overflow-x-hidden px-3 pt-14 pb-12 sm:px-6 sm:py-6 box-border">
       <motion.div
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
-        className="ali-parchment w-full max-w-4xl rounded-3xl p-4 sm:p-6"
+        className="ali-parchment w-full max-w-4xl min-w-0 rounded-3xl p-3.5 sm:p-6 box-border"
       >
         {/* Top Bar */}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#d79c3a]/50 pb-4">
@@ -180,26 +180,26 @@ export function RoomView({
               : 'border-rose-300 bg-rose-50 text-rose-900'
           }`}
         >
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-start gap-2 min-w-0 w-full">
             {publicBase ? (
-              <Globe className="h-4 w-4 shrink-0 text-emerald-600" />
+              <Globe className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
             ) : lanBase ? (
-              <Wifi className="h-4 w-4 shrink-0 text-amber-600" />
+              <Wifi className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
             ) : (
-              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
             )}
-            <span className="truncate font-semibold">
+            <span className="min-w-0 flex-1 break-all font-semibold leading-relaxed">
               {publicBase ? (
                 <>
-                  <strong>公网联机已就绪</strong>（全球好友可加入）：<code className="rounded bg-white/80 px-1.5 py-0.5">{shareUrl}</code>
+                  <strong>公网联机已就绪</strong>（好友点开直达房间）：<code className="rounded bg-white/80 px-1.5 py-0.5 break-all">{shareUrl}</code>
                 </>
               ) : lanBase ? (
                 <>
-                  <strong>仅检测到局域网地址</strong>（同一 Wi-Fi 设备可用；跨网好友请查看「一键开服联机」窗口中的 <code className="font-bold">trycloudflare.com</code> 链接或部署至 Render）：<code className="rounded bg-white/80 px-1.5 py-0.5">{shareUrl}</code>
+                  <strong>局域网地址</strong>（同一 Wi-Fi 可用）：<code className="rounded bg-white/80 px-1.5 py-0.5 break-all">{shareUrl}</code>
                 </>
               ) : (
                 <>
-                  <strong>当前为本机 localhost 地址</strong>，其他设备无法直接访问，请使用公网穿透链接或云平台链接！
+                  <strong>当前为本机 localhost 地址</strong>，其他设备无法直接访问。
                 </>
               )}
             </span>
@@ -381,12 +381,12 @@ export function RoomView({
               </div>
 
               <div>
-                <div className="mb-1 text-xs font-bold text-[#614024]">AI 思考节奏</div>
+                <div className="mb-1 text-xs font-bold text-[#614024]">AI 出牌节奏</div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {([
+                    ['relaxed', '新手慢速'],
+                    ['normal', '舒适'],
                     ['fast', '快节奏'],
-                    ['normal', '自然'],
-                    ['relaxed', '舒缓'],
                   ] as const).map(([val, lbl]) => (
                     <button
                       key={val}

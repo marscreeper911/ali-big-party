@@ -11,10 +11,11 @@ import type {
 
 function getOrCreatePlayerId(): string {
   try {
-    let id = sessionStorage.getItem('ali_player_id');
+    // Use localStorage so refreshing or reopening a tab keeps your exact seat identity!
+    let id = localStorage.getItem('ali_player_id');
     if (!id) {
       id = `player_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-      sessionStorage.setItem('ali_player_id', id);
+      localStorage.setItem('ali_player_id', id);
     }
     return id;
   } catch {
@@ -22,15 +23,63 @@ function getOrCreatePlayerId(): string {
   }
 }
 
+function getSavedPlayerName(): string {
+  try {
+    const saved = localStorage.getItem('ali_player_name')?.trim();
+    if (saved) return saved;
+    const def = `阿狸伙伴${Math.floor(10 + Math.random() * 89)}`;
+    localStorage.setItem('ali_player_name', def);
+    return def;
+  } catch {
+    return '阿狸旅人';
+  }
+}
+
+function getInitialRoomFromUrlOrSession(): string | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const urlCode = params.get('room')?.trim().toUpperCase();
+    if (urlCode) return urlCode;
+    const sessCode = sessionStorage.getItem('ali_active_room')?.trim().toUpperCase();
+    if (sessCode) return sessCode;
+  } catch {}
+  return null;
+}
+
 export function useGameSocket() {
   const socketRef = useRef<Socket | null>(null);
   const [playerId] = useState<string>(getOrCreatePlayerId);
   const [connected, setConnected] = useState(false);
+  const [autoJoiningRoom, setAutoJoiningRoom] = useState<string | null>(
+    getInitialRoomFromUrlOrSession
+  );
   const [room, setRoom] = useState<RoomInfo | null>(null);
   const [gameView, setGameView] = useState<GameView | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const activeRoomRef = useRef<{ roomCode: string; playerName: string } | null>(null);
+
+  // Persist active room across page refreshes
+  const persistActiveRoom = useCallback((roomCode: string | null, playerName?: string) => {
+    if (roomCode) {
+      const code = roomCode.toUpperCase();
+      activeRoomRef.current = { roomCode: code, playerName: playerName || getSavedPlayerName() };
+      try {
+        sessionStorage.setItem('ali_active_room', code);
+        const url = new URL(window.location.href);
+        url.searchParams.set('room', code);
+        window.history.replaceState({}, '', url.toString());
+      } catch {}
+    } else {
+      activeRoomRef.current = null;
+      try {
+        sessionStorage.removeItem('ali_active_room');
+        const url = new URL(window.location.href);
+        url.searchParams.delete('room');
+        window.history.replaceState({}, '', url.toString());
+      } catch {}
+    }
+  }, []);
 
   useEffect(() => {
     const socket = io({
@@ -43,13 +92,32 @@ export function useGameSocket() {
 
     socket.on('connect', () => {
       setConnected(true);
-      // Automatic reconnect into active room!
-      if (activeRoomRef.current) {
-        socket.emit('room:join', {
-          roomCode: activeRoomRef.current.roomCode,
-          playerId,
-          playerName: activeRoomRef.current.playerName,
-        });
+      // Priority 1: Active room in memory (network blip reconnect)
+      // Priority 2: URL ?room=XXXXXX or sessionStorage (invite link click OR page refresh!)
+      const targetCode = activeRoomRef.current?.roomCode || getInitialRoomFromUrlOrSession();
+      if (targetCode) {
+        const pName = activeRoomRef.current?.playerName || getSavedPlayerName();
+        setAutoJoiningRoom(targetCode);
+        socket.emit(
+          'room:join',
+          { roomCode: targetCode, playerId, playerName: pName },
+          (res: { ok: boolean; room?: RoomInfo; error?: string }) => {
+            setAutoJoiningRoom(null);
+            if (res?.ok && res.room) {
+              persistActiveRoom(res.room.roomCode, pName);
+              setRoom(res.room);
+              setErrorMsg(null);
+            } else {
+              // Room expired or invalid: cleanly clear stale URL/session so user lands in Lobby
+              persistActiveRoom(null);
+              setRoom(null);
+              setGameView(null);
+              if (res?.error) {
+                setErrorMsg(`房间 ${targetCode}：${res.error}`);
+              }
+            }
+          }
+        );
       }
     });
 
@@ -71,7 +139,7 @@ export function useGameSocket() {
     return () => {
       socket.disconnect();
     };
-  }, [playerId]);
+  }, [playerId, persistActiveRoom]);
 
   const createRoom = useCallback(
     (
@@ -87,13 +155,8 @@ export function useGameSocket() {
           { playerId, playerName, settings, soloAiFill, autoStart },
           (res: { ok: boolean; room?: RoomInfo; error?: string }) => {
             if (res?.ok && res.room) {
-              activeRoomRef.current = { roomCode: res.room.roomCode, playerName };
+              persistActiveRoom(res.room.roomCode, playerName);
               setRoom(res.room);
-              try {
-                const url = new URL(window.location.href);
-                url.searchParams.set('room', res.room.roomCode);
-                window.history.replaceState({}, '', url.toString());
-              } catch {}
               resolve(true);
             } else {
               setErrorMsg(res?.error || '创建房间失败');
@@ -103,7 +166,7 @@ export function useGameSocket() {
         );
       });
     },
-    [playerId]
+    [playerId, persistActiveRoom]
   );
 
   const joinRoom = useCallback(
@@ -116,13 +179,8 @@ export function useGameSocket() {
           { roomCode: code, playerId, playerName },
           (res: { ok: boolean; room?: RoomInfo; error?: string }) => {
             if (res?.ok && res.room) {
-              activeRoomRef.current = { roomCode: res.room.roomCode, playerName };
+              persistActiveRoom(res.room.roomCode, playerName);
               setRoom(res.room);
-              try {
-                const url = new URL(window.location.href);
-                url.searchParams.set('room', res.room.roomCode);
-                window.history.replaceState({}, '', url.toString());
-              } catch {}
               resolve(true);
             } else {
               setErrorMsg(res?.error || '加入房间失败');
@@ -132,7 +190,7 @@ export function useGameSocket() {
         );
       });
     },
-    [playerId]
+    [playerId, persistActiveRoom]
   );
 
   const leaveRoom = useCallback(() => {
@@ -142,15 +200,10 @@ export function useGameSocket() {
         targetPlayerId: playerId,
       });
     }
-    activeRoomRef.current = null;
+    persistActiveRoom(null);
     setRoom(null);
     setGameView(null);
-    try {
-      const url = new URL(window.location.href);
-      url.searchParams.delete('room');
-      window.history.replaceState({}, '', url.toString());
-    } catch {}
-  }, [room, playerId]);
+  }, [room, playerId, persistActiveRoom]);
 
   const updateSettings = useCallback(
     (settings: Partial<RoomSettings>) => {
@@ -242,6 +295,7 @@ export function useGameSocket() {
   return {
     playerId,
     connected,
+    autoJoiningRoom,
     room,
     gameView,
     errorMsg,

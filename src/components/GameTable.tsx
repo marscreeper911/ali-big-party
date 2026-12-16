@@ -39,6 +39,7 @@ import { ActionOverlay, isModalPrompt } from './ActionOverlay';
 import { AudioControl } from './AudioControl';
 import { Card3D } from './Card3D';
 import { CharacterSelectModal } from './CharacterSelectModal';
+import { CountdownBar } from './CountdownBar';
 import { HpCardStack } from './HpCardStack';
 import { PlayerSeat } from './PlayerSeat';
 import { VictoryModal } from './VictoryModal';
@@ -925,8 +926,15 @@ export function GameTable({
             <div className="mb-1.5 flex items-center justify-between gap-1.5">
               {inlinePrompt ? (
                 <div className="flex w-full flex-col gap-1.5 rounded-xl border border-[#f5cc68] bg-[#522414] px-2.5 py-1.5">
-                  <div className="text-[11px] font-black text-[#fff0c2] leading-snug">
-                    ⚡ {inlinePrompt.message}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-black text-[#fff0c2] leading-snug">
+                      ⚡ {inlinePrompt.message}
+                    </div>
+                    <CountdownBar
+                      deadlineAt={inlinePrompt.timeoutAt ?? view.actionDeadlineAt}
+                      durationMs={view.actionDurationMs ?? 25000}
+                      compact
+                    />
                   </div>
                   <div className="flex items-center justify-end gap-2">
                     <button
@@ -1001,6 +1009,11 @@ export function GameTable({
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5">
+                    <CountdownBar
+                      deadlineAt={view.actionDeadlineAt}
+                      durationMs={view.actionDurationMs ?? 60000}
+                      compact
+                    />
                     {(selectedCardIds.length > 0 || specialMode) && (
                       <button
                         type="button"
@@ -1330,9 +1343,16 @@ export function GameTable({
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
               {inlinePrompt ? (
                 <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-[#f5cc68] bg-[#522414] px-3 py-2">
-                  <span className="text-xs sm:text-sm font-black text-[#fff0c2]">
-                    ⚡ {inlinePrompt.message}
-                  </span>
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-xs sm:text-sm font-black text-[#fff0c2]">
+                      ⚡ {inlinePrompt.message}
+                    </span>
+                    <CountdownBar
+                      deadlineAt={inlinePrompt.timeoutAt ?? view.actionDeadlineAt}
+                      durationMs={view.actionDurationMs ?? 25000}
+                      compact
+                    />
+                  </div>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
@@ -1424,8 +1444,13 @@ export function GameTable({
                       )}
                   </div>
 
-                  {/* Play Confirm & End Turn Buttons */}
+                  {/* Play Confirm & End Turn Buttons + Live Turn Countdown */}
                   <div className="ml-auto flex items-center gap-2">
+                    <CountdownBar
+                      deadlineAt={view.actionDeadlineAt}
+                      durationMs={view.actionDurationMs ?? 60000}
+                      compact
+                    />
                     {(selectedCardIds.length > 0 || specialMode) && (
                       <>
                         <button

@@ -237,6 +237,8 @@ export interface GameView {
   prompt: PendingPrompt | null; // Only full details if prompt belongs to viewer, or summary for others
   waitingForPlayerId: string | null;
   waitingMessage: string | null;
+  actionDeadlineAt?: number | null;
+  actionDurationMs?: number | null;
   logs: TableEvent[];
   peekedCards?: PeekedCardInfo[];
   winner?: {

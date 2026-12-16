@@ -95,6 +95,8 @@ export class GameEngine {
   public recentPlayed: PlayedCardDisplay[] = [];
   public logs: TableEvent[] = [];
   public pendingPrompt: PendingPrompt | null = null;
+  public actionDeadlineAt: number | null = null;
+  public actionDurationMs: number | null = null;
   public winner: GameView['winner'] = undefined;
   public lastJudgeDisplay: GameView['lastJudgeDisplay'] = undefined;
   public destroyed = false;
@@ -293,7 +295,11 @@ export class GameEngine {
   private async delay(ms: number): Promise<void> {
     if (this.fastTestMode || this.destroyed) return;
     const mult =
-      this.settings.aiSpeed === 'fast' ? 0.55 : this.settings.aiSpeed === 'relaxed' ? 1.35 : 1;
+      this.settings.aiSpeed === 'fast'
+        ? 0.65
+        : this.settings.aiSpeed === 'relaxed'
+        ? 1.85
+        : 1.15;
     await new Promise((resolve) => setTimeout(resolve, Math.round(ms * mult)));
   }
 
@@ -310,6 +316,8 @@ export class GameEngine {
       this.phase = 'setup_char_ali';
       const charPool = shuffle([...CHARACTERS]);
       ali.charCandidates = charPool.splice(0, 5);
+      this.actionDurationMs = 60000;
+      this.actionDeadlineAt = Date.now() + 60000;
       this.emitUpdate();
 
       const aliCharId = await this.waitForCharacterPick(ali);
@@ -333,6 +341,8 @@ export class GameEngine {
       for (const p of others) {
         p.charCandidates = remainingPool.splice(0, 3);
       }
+      this.actionDurationMs = 60000;
+      this.actionDeadlineAt = Date.now() + 60000;
       this.emitUpdate();
 
       await Promise.all(
@@ -345,6 +355,8 @@ export class GameEngine {
           this.emitUpdate();
         })
       );
+      this.actionDeadlineAt = null;
+      this.actionDurationMs = null;
       if (this.destroyed) return;
 
       // Reveal all characters simultaneously & assign HP cards
@@ -423,7 +435,7 @@ export class GameEngine {
 
       if (player.isAi) {
         (async () => {
-          await this.delay(500 + Math.random() * 500);
+          await this.delay(900 + Math.random() * 600);
           if (!this.charSelectResolvers.has(player.playerId)) return;
           const picked = await this.ai.pickCharacter(this, player.playerId, player.charCandidates);
           this.submitCharacterPick(player.playerId, picked);
@@ -557,7 +569,7 @@ export class GameEngine {
         }
       }
       this.emitUpdate();
-      await this.delay(550);
+      await this.delay(950);
     }
     if (!actor.alive || this.checkEnd()) return;
 
@@ -615,7 +627,7 @@ export class GameEngine {
       });
     }
     this.emitUpdate();
-    await this.delay(450);
+    await this.delay(850);
 
     // 4. Play Phase
     if (!skipPlayPhase && actor.alive && !this.checkEnd()) {
@@ -633,6 +645,10 @@ export class GameEngine {
           await this.executeActiveSkill(actor, op.action);
         }
         this.emitUpdate();
+        // Give human players breathing room to read AI's played card & narrator!
+        if (actor.isAi) {
+          await this.delay(850);
+        }
       }
     }
     if (!actor.alive || this.checkEnd()) return;
@@ -693,7 +709,7 @@ export class GameEngine {
       });
     }
     this.emitUpdate();
-    await this.delay(350);
+    await this.delay(700);
   }
 
   private passLightningToNext(from: InternalPlayer, entry: JudgeCardEntry): void {
@@ -729,9 +745,12 @@ export class GameEngine {
       }
       this.playActionResolver = resolve;
 
-      if (actor.isAi || !actor.connected) {
+      if (actor.isAi) {
+        this.actionDeadlineAt = null;
+        this.actionDurationMs = null;
+        this.emitUpdate();
         (async () => {
-          await this.delay(700 + Math.random() * 550);
+          await this.delay(1450 + Math.random() * 650);
           if (this.playActionResolver !== resolve) return;
           const decision = await this.ai.decidePlayAction(this, actor.playerId);
           if (this.playActionResolver === resolve) {
@@ -740,14 +759,20 @@ export class GameEngine {
           }
         })();
       } else {
-        // 60s human inactivity fallback
+        // 60s human play timer (even if refreshing browser, keeps seat alive!)
+        const playLimitMs = 60000;
+        this.actionDurationMs = playLimitMs;
+        this.actionDeadlineAt = Date.now() + playLimitMs;
+        this.emitUpdate();
         this.playTimer = setTimeout(() => {
           if (this.playActionResolver === resolve) {
             this.playActionResolver = null;
+            this.actionDeadlineAt = null;
+            this.actionDurationMs = null;
             this.addLog('system', `${actor.name} 出牌超时，自动结束出牌阶段。`);
             resolve({ kind: 'end' });
           }
-        }, 60000);
+        }, playLimitMs);
       }
     });
   }
@@ -763,6 +788,8 @@ export class GameEngine {
     }
     const r = this.playActionResolver;
     this.playActionResolver = null;
+    this.actionDeadlineAt = null;
+    this.actionDurationMs = null;
     r({ kind: 'play', action });
     return true;
   }
@@ -778,6 +805,8 @@ export class GameEngine {
     }
     const r = this.playActionResolver;
     this.playActionResolver = null;
+    this.actionDeadlineAt = null;
+    this.actionDurationMs = null;
     r({ kind: 'skill', action });
     return true;
   }
@@ -793,6 +822,8 @@ export class GameEngine {
     }
     const r = this.playActionResolver;
     this.playActionResolver = null;
+    this.actionDeadlineAt = null;
+    this.actionDurationMs = null;
     r({ kind: 'end' });
     return true;
   }
@@ -811,15 +842,19 @@ export class GameEngine {
         return;
       }
 
-      const timeoutMs = prompt.optional ? 25000 : 30000;
+      const timeoutMs = prompt.optional ? 25000 : 35000;
       prompt.timeoutAt = Date.now() + timeoutMs;
       this.pendingPrompt = prompt;
       this.promptResolver = resolve;
+      if (!target.isAi && target.connected) {
+        this.actionDeadlineAt = prompt.timeoutAt;
+        this.actionDurationMs = timeoutMs;
+      }
       this.emitUpdate();
 
-      if (target.isAi || !target.connected) {
+      if (target.isAi) {
         (async () => {
-          await this.delay(550 + Math.random() * 500);
+          await this.delay(1150 + Math.random() * 550);
           if (this.promptResolver !== resolve) return;
           const aiResp = await this.ai.decidePrompt(this, prompt);
           this.submitPromptResponse(target.playerId, aiResp);
@@ -874,6 +909,8 @@ export class GameEngine {
     const resolver = this.promptResolver;
     this.promptResolver = null;
     this.pendingPrompt = null;
+    this.actionDeadlineAt = null;
+    this.actionDurationMs = null;
     this.emitUpdate();
     resolver(response);
     return true;
@@ -1952,7 +1989,7 @@ export class GameEngine {
       { actorId: source?.playerId, targetId: target.playerId, amount }
     );
     this.emitUpdate();
-    await this.delay(450);
+    await this.delay(850);
 
     if (target.hp <= 0) {
       await this.handleDying(target, source);
@@ -2761,7 +2798,9 @@ export class GameEngine {
       waitingMessage: waitingPlayer
         ? `等待 ${waitingPlayer.name} 响应...`
         : null,
-      logs: this.logs.slice(-45),
+      actionDeadlineAt: this.actionDeadlineAt,
+      actionDurationMs: this.actionDurationMs,
+      logs: this.logs.slice(-60),
       peekedCards: rawPeeks.length > 0 ? rawPeeks : undefined,
       winner: this.winner,
       lastJudgeDisplay: this.lastJudgeDisplay,
