@@ -191,6 +191,7 @@ export interface PlayerPublicView {
   seatIndex: number;
   name: string;
   isAi: boolean;
+  aiTakeover: boolean;
   connected: boolean;
   alive: boolean;
   role: RoleId | null; // null if hidden from viewer

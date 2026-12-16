@@ -1,10 +1,12 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   BookOpen,
+  Bot,
   Check,
   Copy,
   Eye,
   Lightbulb,
+  LogOut,
   Mic,
   ScrollText,
   Settings,
@@ -63,6 +65,7 @@ interface GameTableProps {
   onPlayAgain: () => void;
   onBackToRoom: () => void;
   onLeave: () => void;
+  onToggleAiTakeover: (enabled: boolean) => void;
 }
 
 const PHASE_LABELS: Record<string, string> = {
@@ -111,11 +114,13 @@ export function GameTable({
   onPlayAgain,
   onBackToRoom,
   onLeave,
+  onToggleAiTakeover,
 }: GameTableProps) {
   const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
   const [selectedTargetIds, setSelectedTargetIds] = useState<string[]>([]);
   const [specialMode, setSpecialMode] = useState<SpecialMode>(null);
   const [copiedLogs, setCopiedLogs] = useState(false);
+  const [confirmExitOpen, setConfirmExitOpen] = useState(false);
   const [zoomItem, setZoomItem] = useState<{
     title: string;
     subtitle?: string;
@@ -717,10 +722,26 @@ export function GameTable({
               onPlaySound('click');
               onOpenSettings();
             }}
-            title="对局设置（含出牌提示开关）"
+            title="对局设置（提示 / 托管 / 退出）"
             className="flex h-9 w-9 items-center justify-center rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 text-[#fce8b2] hover:bg-[#52301b]"
           >
             <Settings className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onPlaySound('click');
+              if (!me?.alive || view.phase === 'game_over') {
+                onLeave();
+              } else {
+                setConfirmExitOpen(true);
+              }
+            }}
+            title="退出对局返回大厅"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-rose-400/60 bg-rose-950/80 text-rose-100 hover:bg-rose-900"
+          >
+            <LogOut className="h-4 w-4" />
           </button>
 
           <AudioControl
@@ -772,7 +793,10 @@ export function GameTable({
                 }`}
               >
                 <div className="mb-1 flex items-center justify-between gap-1">
-                  <span className="truncate text-[11px] font-bold text-[#fff4dc]">{opp.name}</span>
+                  <span className="truncate text-[11px] font-bold text-[#fff4dc]">
+                    {opp.name}
+                    {opp.aiTakeover ? ' [托管]' : ''}
+                  </span>
                   <span
                     className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-black leading-none ${
                       roleInfo ? 'bg-[#d94235] text-white' : 'bg-[#22120a] text-[#d8b77a]'
@@ -1036,14 +1060,44 @@ export function GameTable({
                     </button>
                   </div>
                 </div>
+              ) : me.aiTakeover ? (
+                <div className="flex w-full items-center justify-between gap-2 rounded-xl border border-amber-400/70 bg-amber-950/85 px-2.5 py-1.5 text-xs">
+                  <span className="flex items-center gap-1 font-bold text-amber-100">
+                    <Bot className="h-3.5 w-3.5" />
+                    当前由 AI 自动托管中
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onPlaySound('click');
+                      onToggleAiTakeover(false);
+                    }}
+                    className="ali-btn-gold rounded-lg px-2.5 py-1 text-[11px] font-black"
+                  >
+                    取消托管
+                  </button>
+                </div>
               ) : (
-                <div className="flex w-full items-center justify-between text-[11px] text-[#e5c998]">
+                <div className="flex w-full items-center justify-between gap-2 text-[11px] text-[#e5c998]">
                   <span className="truncate">
-                    {me.alive ? `${currentActor?.name ?? ''} 回合中...` : '观战中...'}
+                    {me.alive ? `${currentActor?.name ?? ''} 回合中...` : '你已阵亡，正在观战中'}
                   </span>
-                  <span className="shrink-0 text-[10px] text-[#c8a774]">
-                    范围{getAttackRange(me)} · 手牌{myHand.length}
-                  </span>
+                  {!me.alive ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPlaySound('click');
+                        onLeave();
+                      }}
+                      className="ali-btn-gold shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-black"
+                    >
+                      返回大厅
+                    </button>
+                  ) : (
+                    <span className="shrink-0 text-[10px] text-[#c8a774]">
+                      范围{getAttackRange(me)} · 手牌{myHand.length}
+                    </span>
+                  )}
                 </div>
               )}
             </div>
@@ -1488,16 +1542,46 @@ export function GameTable({
                     </button>
                   </div>
                 </div>
+              ) : me.aiTakeover ? (
+                <div className="flex w-full items-center justify-between gap-2 rounded-xl border border-amber-400/70 bg-amber-950/85 px-3 py-1.5 text-xs">
+                  <span className="flex items-center gap-1.5 font-bold text-amber-100">
+                    <Bot className="h-4 w-4" />
+                    当前处于 AI 自动托管状态，AI 正在替你出牌
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onPlaySound('click');
+                      onToggleAiTakeover(false);
+                    }}
+                    className="ali-btn-gold rounded-xl px-3.5 py-1 text-xs font-black"
+                  >
+                    取消托管 · 恢复手动操作
+                  </button>
+                </div>
               ) : (
-                <div className="flex w-full items-center justify-between text-xs text-[#e5c998]">
+                <div className="flex w-full items-center justify-between gap-2 text-xs text-[#e5c998]">
                   <span>
                     {me.alive
                       ? `当前为 ${currentActor?.name ?? ''} 的回合（${PHASE_LABELS[view.phase] ?? ''}）`
                       : '你已阵亡，正在观战中...'}
                   </span>
-                  <span className="text-[11px] text-[#c8a774]">
-                    攻击范围 {getAttackRange(me)} · 手牌 {myHand.length} 张
-                  </span>
+                  {!me.alive ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPlaySound('click');
+                        onLeave();
+                      }}
+                      className="ali-btn-gold rounded-xl px-4 py-1 text-xs font-black"
+                    >
+                      退出观战 · 返回大厅
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-[#c8a774]">
+                      攻击范围 {getAttackRange(me)} · 手牌 {myHand.length} 张
+                    </span>
+                  )}
                 </div>
               )}
             </div>
@@ -1743,6 +1827,49 @@ export function GameTable({
           onSound={() => onPlaySound('cardPlay')}
         />
       )}
+
+      {/* ==================== CONFIRM EXIT MODAL ==================== */}
+      <AnimatePresence>
+        {confirmExitOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+            onClick={() => setConfirmExitOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.92 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.92 }}
+              onClick={(e) => e.stopPropagation()}
+              className="ali-parchment w-full max-w-sm rounded-3xl p-5 text-center text-[#3a2618]"
+            >
+              <h3 className="font-storybook text-2xl text-[#4a2612]">退出当前房间？</h3>
+              <p className="mt-2 text-xs leading-relaxed text-[#6e4b2c]">
+                如果房间内还有其他真人好友，退出后将由 <strong>AI 自动托管</strong> 你的座位，你随时可以通过房间号{' '}
+                <strong className="text-[#cc3628]">{view.roomCode}</strong> 回来恢复操作；若只剩你一人，对局将直接结束。
+              </p>
+              <div className="mt-5 flex justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmExitOpen(false);
+                    onLeave();
+                  }}
+                  className="ali-btn-primary rounded-xl px-5 py-2 text-xs font-black"
+                >
+                  确认退出返回大厅
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmExitOpen(false)}
+                  className="rounded-xl border border-[#c99542] bg-[#fffaf0] px-4 py-2 text-xs font-bold text-[#5a3518]"
+                >
+                  继续游玩
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* ==================== VICTORY / GAME OVER MODAL ==================== */}
       {view.phase === 'game_over' && view.winner && (

@@ -195,15 +195,27 @@ export function useGameSocket() {
 
   const leaveRoom = useCallback(() => {
     if (room) {
-      socketRef.current?.emit('room:remove_seat', {
-        roomCode: room.roomCode,
-        targetPlayerId: playerId,
-      });
+      if (room.status === 'playing') {
+        socketRef.current?.emit('game:leave', { roomCode: room.roomCode });
+      } else {
+        socketRef.current?.emit('room:remove_seat', {
+          roomCode: room.roomCode,
+          targetPlayerId: playerId,
+        });
+      }
     }
     persistActiveRoom(null);
     setRoom(null);
     setGameView(null);
   }, [room, playerId, persistActiveRoom]);
+
+  const toggleAiTakeover = useCallback(
+    (enabled: boolean) => {
+      if (!room) return;
+      socketRef.current?.emit('game:toggle_takeover', { roomCode: room.roomCode, enabled });
+    },
+    [room]
+  );
 
   const updateSettings = useCallback(
     (settings: Partial<RoomSettings>) => {
@@ -303,6 +315,7 @@ export function useGameSocket() {
     createRoom,
     joinRoom,
     leaveRoom,
+    toggleAiTakeover,
     updateSettings,
     addAi,
     fillAi,

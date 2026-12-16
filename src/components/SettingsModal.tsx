@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { Lightbulb, Settings, Sparkles, Volume2, X } from 'lucide-react';
+import { Bot, Lightbulb, LogOut, Settings, Sparkles, Volume2, X } from 'lucide-react';
 import type { RoomSettings } from '../../shared/types';
 
 interface SettingsModalProps {
@@ -12,6 +12,10 @@ interface SettingsModalProps {
   onToggleSound: (v: boolean) => void;
   onVolumeChange: (v: number) => void;
   roomSettings?: RoomSettings;
+  inGame?: boolean;
+  aiTakeover?: boolean;
+  onToggleAiTakeover?: (v: boolean) => void;
+  onLeaveGame?: () => void;
 }
 
 export function SettingsModal({
@@ -24,6 +28,10 @@ export function SettingsModal({
   onToggleSound,
   onVolumeChange,
   roomSettings,
+  inGame = false,
+  aiTakeover = false,
+  onToggleAiTakeover,
+  onLeaveGame,
 }: SettingsModalProps) {
   if (!open) return null;
 
@@ -125,6 +133,36 @@ export function SettingsModal({
             </div>
           </div>
 
+          {/* In-Game AI Takeover & Exit Room Controls */}
+          {inGame && onToggleAiTakeover && (
+            <div className="flex items-start justify-between gap-3 rounded-xl border border-[#d79c3a]/60 bg-[#fffaf0] p-3.5">
+              <div className="flex gap-2.5">
+                <Bot className="mt-0.5 h-5 w-5 shrink-0 text-[#2d826e]" />
+                <div>
+                  <div className="font-bold text-sm">AI 自动托管</div>
+                  <p className="mt-0.5 text-xs text-[#7c5938]">
+                    临时有事可让 AI 替你出牌，随时可关闭恢复手动操作。
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={aiTakeover}
+                onClick={() => onToggleAiTakeover(!aiTakeover)}
+                className={`relative mt-1 h-6 w-11 shrink-0 rounded-full transition-colors ${
+                  aiTakeover ? 'bg-[#2d826e]' : 'bg-[#cbb898]'
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                    aiTakeover ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          )}
+
           {/* Current Room Rule Info */}
           {roomSettings && (
             <div className="rounded-xl border border-[#d79c3a]/50 bg-[#f6e6c5]/70 p-3 text-xs text-[#614024]">
@@ -144,6 +182,25 @@ export function SettingsModal({
                 <li>• 武将血量：按技能强弱平衡（3 血 / 4 血；5 人及以上局阿狸上限 +1）</li>
                 <li>• 人数规模：{roomSettings.maxPlayers} 人局</li>
               </ul>
+            </div>
+          )}
+
+          {inGame && onLeaveGame && (
+            <div className="border-t border-[#d79c3a]/40 pt-3">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onLeaveGame();
+                }}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-rose-400 bg-rose-50 py-2.5 text-sm font-black text-rose-700 transition hover:bg-rose-100"
+              >
+                <LogOut className="h-4 w-4" />
+                退出当前对局并返回大厅
+              </button>
+              <p className="mt-1.5 text-center text-[11px] text-[#856241]">
+                多人局退出后将由 AI 暂时代管你的座位，随时可用房间号回来继续游玩；单人人机局退出将直接结束本局。
+              </p>
             </div>
           )}
         </div>

@@ -3,6 +3,7 @@ import { CHARACTERS, FULL_GAME_DECK, RULEBOOK_PAGES, getRolesForPlayerCount } fr
 import type { RoomSeat, RoomSettings } from '../shared/types.js';
 import { SmartAiPlayer } from '../server/aiPlayer.js';
 import { GameEngine } from '../server/gameEngine.js';
+import { RoomManager } from '../server/roomManager.js';
 
 async function runSimulation(playerCount: number, haopaiAsWanjian: boolean, doubleSealVariant = false) {
   const ai = new SmartAiPlayer();
@@ -74,6 +75,27 @@ async function main() {
   await runSimulation(5, true); // Test 好牌 万箭齐发 mode!
   await runSimulation(6, true, true); // 6p Scheme B double-seal!
   await runSimulation(8, false, false);
+
+  // 3. Verify multi-room concurrency, AI takeover on leave, human rejoin cancelling AI takeover, and solo cleanup
+  const rm = new RoomManager(() => {}, () => {});
+  const r1 = rm.createRoom('human_1', '玩家A', { maxPlayers: 2 }, false);
+  const r2 = rm.createRoom('human_solo', '玩家Solo', { maxPlayers: 4 }, true);
+  assert.equal(rm.getActiveRoomCount(), 2, 'Server must support multiple concurrent rooms');
+
+  // Room 1: 2 humans start game -> human_1 leaves -> AI takes over -> human_1 rejoins -> AI takeover cancelled!
+  rm.joinRoom(r1.roomCode, 'human_2', '玩家B');
+  rm.startGame(r1.roomCode, 'human_1');
+  rm.leaveActiveGame(r1.roomCode, 'human_1');
+  assert.equal(r1.engine?.getPlayer('human_1')?.aiTakeover, true, 'Leaving player in multi-human room must enter AI takeover');
+  rm.joinRoom(r1.roomCode, 'human_1', '玩家A');
+  assert.equal(r1.engine?.getPlayer('human_1')?.aiTakeover, false, 'Returning player must automatically cancel AI takeover');
+
+  // Room 2: solo human vs 3 AIs leaves -> abandoned room destroyed cleanly!
+  rm.startGame(r2.roomCode, 'human_solo');
+  rm.leaveActiveGame(r2.roomCode, 'human_solo');
+  assert.equal(rm.getRoom(r2.roomCode), undefined, 'Solo room must clean up when last human leaves');
+  r1.engine?.destroy();
+  console.log('  ✅ 多房间并发 + 退出AI接管 + 回归自动取消托管 + 单人退出清理 校验通过！');
 
   console.log('🎉 全部权威状态机与牌库守恒测试 100% 通过！');
 }

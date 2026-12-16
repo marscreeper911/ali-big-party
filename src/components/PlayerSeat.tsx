@@ -60,8 +60,15 @@ export function PlayerSeat({
       {/* Top Identity & Status Row */}
       <div className="mb-1.5 flex items-center justify-between gap-1">
         <div className="flex items-center gap-1 min-w-0">
-          {player.isAi && <Bot className="h-3.5 w-3.5 shrink-0 text-[#86e3ce]" />}
+          {(player.isAi || player.aiTakeover) && (
+            <Bot className="h-3.5 w-3.5 shrink-0 text-[#86e3ce]" />
+          )}
           <span className="truncate text-xs sm:text-sm font-bold text-[#fff4dc]">{player.name}</span>
+          {player.aiTakeover && (
+            <span className="shrink-0 rounded bg-amber-500/25 border border-amber-400/60 px-1 text-[9px] font-bold text-amber-200">
+              托管
+            </span>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1">

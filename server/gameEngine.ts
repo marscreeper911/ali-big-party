@@ -36,6 +36,7 @@ export interface InternalPlayer {
   seatIndex: number;
   name: string;
   isAi: boolean;
+  aiTakeover: boolean;
   connected: boolean;
   alive: boolean;
   role: RoleId;
@@ -104,6 +105,9 @@ export class GameEngine {
   // Per-viewer temporary peek info (e.g. 吹泡泡)
   private peekMap = new Map<string, PeekedCardInfo[]>();
 
+  // Disconnect grace timers (15s grace so quick refresh never triggers AI takeover)
+  private disconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
   // Coroutine resolvers
   private promptResolver: ((res: RespondPromptAction) => void) | null = null;
   private promptTimer: ReturnType<typeof setTimeout> | null = null;
@@ -147,6 +151,7 @@ export class GameEngine {
         seatIndex: idx,
         name: s.name,
         isAi: s.isAi,
+        aiTakeover: false,
         connected: s.connected,
         alive: true,
         role,
@@ -182,6 +187,8 @@ export class GameEngine {
     this.destroyed = true;
     if (this.promptTimer) clearTimeout(this.promptTimer);
     if (this.playTimer) clearTimeout(this.playTimer);
+    for (const t of this.disconnectTimers.values()) clearTimeout(t);
+    this.disconnectTimers.clear();
     if (this.promptResolver) {
       const r = this.promptResolver;
       this.promptResolver = null;
@@ -226,9 +233,112 @@ export class GameEngine {
 
   public setConnection(playerId: string, connected: boolean): void {
     const p = this.getPlayer(playerId);
-    if (p) {
-      p.connected = connected;
+    if (!p || p.isAi) return;
+    p.connected = connected;
+
+    const existingTimer = this.disconnectTimers.get(playerId);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+      this.disconnectTimers.delete(playerId);
+    }
+
+    if (connected) {
+      // Human returned! Automatically cancel AI takeover and hand back control!
+      if (p.aiTakeover) {
+        p.aiTakeover = false;
+        this.addLog('system', `🎉 ${p.name} 已重返牌桌，自动取消 AI 托管，恢复真人操作！`, {
+          actorId: p.playerId,
+        });
+      }
       this.emitUpdate();
+    } else {
+      // Grace period (15s) before auto AI takeover so a normal page refresh never loses control
+      this.emitUpdate();
+      if (!p.aiTakeover && !this.destroyed && !this.winner) {
+        const t = setTimeout(() => {
+          this.disconnectTimers.delete(playerId);
+          if (!this.destroyed && !this.winner && !p.connected && !p.aiTakeover) {
+            this.setAiTakeover(playerId, true, '断线超时');
+          }
+        }, 15000);
+        this.disconnectTimers.set(playerId, t);
+      }
+    }
+  }
+
+  public setAiTakeover(playerId: string, enabled: boolean, reason?: string): void {
+    const p = this.getPlayer(playerId);
+    if (!p || p.isAi || this.destroyed || this.winner) return;
+    if (p.aiTakeover === enabled) return;
+
+    p.aiTakeover = enabled;
+    if (enabled) {
+      this.addLog(
+        'system',
+        `🤖 ${p.name}${reason ? `（${reason}）` : ''}已切换为 AI 自动托管！回来后可随时恢复操控。`,
+        { actorId: p.playerId }
+      );
+      this.emitUpdate();
+      this.kickAiIfWaitingFor(p);
+    } else {
+      this.addLog('system', `🎮 ${p.name} 已取消 AI 托管，恢复真人操作！`, {
+        actorId: p.playerId,
+      });
+      this.emitUpdate();
+    }
+  }
+
+  private isBotControlled(p: InternalPlayer): boolean {
+    return p.isAi || p.aiTakeover;
+  }
+
+  /** If engine is currently waiting on this player (char pick / play phase / prompt), immediately wake AI */
+  private kickAiIfWaitingFor(p: InternalPlayer): void {
+    if (!this.isBotControlled(p) || this.destroyed || this.winner) return;
+
+    // 1. Waiting on character selection
+    if (this.charSelectResolvers.has(p.playerId)) {
+      void (async () => {
+        await this.delay(600);
+        if (!this.charSelectResolvers.has(p.playerId) || !this.isBotControlled(p)) return;
+        const picked = await this.ai.pickCharacter(this, p.playerId, p.charCandidates);
+        this.submitCharacterPick(p.playerId, picked);
+      })();
+      return;
+    }
+
+    // 2. Waiting on pending prompt
+    if (this.pendingPrompt && this.pendingPrompt.targetPlayerId === p.playerId && this.promptResolver) {
+      const prompt = this.pendingPrompt;
+      const resolverRef = this.promptResolver;
+      void (async () => {
+        await this.delay(900);
+        if (this.promptResolver !== resolverRef || !this.isBotControlled(p)) return;
+        const aiResp = await this.ai.decidePrompt(this, prompt);
+        this.submitPromptResponse(p.playerId, aiResp);
+      })();
+      return;
+    }
+
+    // 3. Waiting on play phase action
+    const actor = this.players[this.currentTurnIndex];
+    if (this.phase === 'play' && actor?.playerId === p.playerId && this.playActionResolver) {
+      const resolverRef = this.playActionResolver;
+      void (async () => {
+        await this.delay(1000);
+        if (this.playActionResolver !== resolverRef || !this.isBotControlled(p)) return;
+        const decision = await this.ai.decidePlayAction(this, p.playerId);
+        if (this.playActionResolver === resolverRef && this.isBotControlled(p)) {
+          if (this.playTimer) {
+            clearTimeout(this.playTimer);
+            this.playTimer = null;
+          }
+          this.playActionResolver = null;
+          this.actionDeadlineAt = null;
+          this.actionDurationMs = null;
+          resolverRef(decision);
+        }
+      })();
     }
   }
 
@@ -433,10 +543,10 @@ export class GameEngine {
       }
       this.charSelectResolvers.set(player.playerId, resolve);
 
-      if (player.isAi) {
+      if (this.isBotControlled(player)) {
         (async () => {
           await this.delay(900 + Math.random() * 600);
-          if (!this.charSelectResolvers.has(player.playerId)) return;
+          if (!this.charSelectResolvers.has(player.playerId) || !this.isBotControlled(player)) return;
           const picked = await this.ai.pickCharacter(this, player.playerId, player.charCandidates);
           this.submitCharacterPick(player.playerId, picked);
         })();
@@ -646,7 +756,7 @@ export class GameEngine {
         }
         this.emitUpdate();
         // Give human players breathing room to read AI's played card & narrator!
-        if (actor.isAi) {
+        if (this.isBotControlled(actor)) {
           await this.delay(850);
         }
       }
@@ -745,15 +855,15 @@ export class GameEngine {
       }
       this.playActionResolver = resolve;
 
-      if (actor.isAi) {
+      if (this.isBotControlled(actor)) {
         this.actionDeadlineAt = null;
         this.actionDurationMs = null;
         this.emitUpdate();
         (async () => {
           await this.delay(1450 + Math.random() * 650);
-          if (this.playActionResolver !== resolve) return;
+          if (this.playActionResolver !== resolve || !this.isBotControlled(actor)) return;
           const decision = await this.ai.decidePlayAction(this, actor.playerId);
-          if (this.playActionResolver === resolve) {
+          if (this.playActionResolver === resolve && this.isBotControlled(actor)) {
             this.playActionResolver = null;
             resolve(decision);
           }
@@ -852,10 +962,10 @@ export class GameEngine {
       }
       this.emitUpdate();
 
-      if (target.isAi) {
+      if (this.isBotControlled(target)) {
         (async () => {
           await this.delay(1150 + Math.random() * 550);
-          if (this.promptResolver !== resolve) return;
+          if (this.promptResolver !== resolve || !this.isBotControlled(target)) return;
           const aiResp = await this.ai.decidePrompt(this, prompt);
           this.submitPromptResponse(target.playerId, aiResp);
         })();
@@ -2752,6 +2862,7 @@ export class GameEngine {
         seatIndex: p.seatIndex,
         name: p.name,
         isAi: p.isAi,
+        aiTakeover: p.aiTakeover,
         connected: p.connected,
         alive: p.alive,
         role: showRole ? p.role : null,

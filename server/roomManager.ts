@@ -45,6 +45,23 @@ export class RoomManager {
   ) {
     this.onRoomBroadcast = onRoomBroadcast;
     this.onGameBroadcast = onGameBroadcast;
+    // Periodically clean up stale/abandoned rooms (> 2 hours old with no connected humans)
+    setInterval(() => this.cleanupStaleRooms(), 15 * 60 * 1000).unref?.();
+  }
+
+  public getActiveRoomCount(): number {
+    return this.rooms.size;
+  }
+
+  private cleanupStaleRooms(): void {
+    const cutoff = Date.now() - 2 * 60 * 60 * 1000;
+    for (const [code, room] of this.rooms.entries()) {
+      const hasOnlineHuman = room.seats.some((s) => !s.isAi && s.connected);
+      if (!hasOnlineHuman && room.createdAt < cutoff) {
+        room.engine?.destroy();
+        this.rooms.delete(code);
+      }
+    }
   }
 
   public getRoom(roomCode: string): ManagedRoom | undefined {
@@ -228,6 +245,50 @@ export class RoomManager {
       this.addAiSeat(roomCode, actorId);
     }
     this.onRoomBroadcast(room);
+    return true;
+  }
+
+  public leaveActiveGame(roomCode: string, playerId: string): boolean {
+    const room = this.getRoom(roomCode);
+    if (!room) return false;
+    const seat = room.seats.find((s) => s.playerId === playerId);
+    if (!seat) return false;
+
+    // Waiting or finished room: remove seat normally
+    if (room.status !== 'playing' || !room.engine) {
+      return this.removeSeat(roomCode, playerId, playerId);
+    }
+
+    // Active game: mark disconnected & check if any other online human remains
+    seat.connected = false;
+    const remainingOnlineHumans = room.seats.filter(
+      (s) => !s.isAi && s.playerId !== playerId && s.connected
+    );
+
+    if (remainingOnlineHumans.length === 0) {
+      // Solo player vs AI (or last human) left: cleanly terminate match & delete room
+      room.engine.destroy();
+      room.engine = null;
+      this.rooms.delete(room.roomCode);
+      return true;
+    }
+
+    // Other real friends are still playing -> hand seat immediately over to AI!
+    // Transfer host if leaving player was host
+    if (room.hostId === playerId) {
+      room.hostId = remainingOnlineHumans[0].playerId;
+      this.reindexSeats(room);
+    }
+    room.engine.setConnection(playerId, false);
+    room.engine.setAiTakeover(playerId, true, '暂离房间');
+    this.onRoomBroadcast(room);
+    return true;
+  }
+
+  public toggleAiTakeover(roomCode: string, playerId: string, enabled: boolean): boolean {
+    const room = this.getRoom(roomCode);
+    if (!room || !room.engine) return false;
+    room.engine.setAiTakeover(playerId, enabled, enabled ? '手动开启托管' : undefined);
     return true;
   }
 

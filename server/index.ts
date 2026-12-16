@@ -178,6 +178,20 @@ io.on('connection', (socket) => {
     roomManager.fillWithAi(payload.roomCode, meta.playerId);
   });
 
+  socket.on('game:leave', (payload: { roomCode: string }) => {
+    const meta = socketToPlayer.get(socket.id);
+    if (!meta) return;
+    roomManager.leaveActiveGame(payload.roomCode, meta.playerId);
+    void socket.leave(payload.roomCode);
+    socketToPlayer.set(socket.id, { playerId: meta.playerId, roomCode: null });
+  });
+
+  socket.on('game:toggle_takeover', (payload: { roomCode: string; enabled: boolean }) => {
+    const meta = socketToPlayer.get(socket.id);
+    if (!meta) return;
+    roomManager.toggleAiTakeover(payload.roomCode, meta.playerId, payload.enabled);
+  });
+
   socket.on('room:remove_seat', (payload: { roomCode: string; targetPlayerId: string }) => {
     const meta = socketToPlayer.get(socket.id);
     if (!meta) return;

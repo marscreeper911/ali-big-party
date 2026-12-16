@@ -84,6 +84,7 @@ export default function App() {
           }}
           onBackToRoom={socket.backToLobbyRoom}
           onLeave={socket.leaveRoom}
+          onToggleAiTakeover={socket.toggleAiTakeover}
         />
       ) : socket.room ? (
         <RoomView
@@ -138,6 +139,18 @@ export default function App() {
         onToggleSound={sound.setEnabled}
         onVolumeChange={sound.setVolume}
         roomSettings={socket.room?.settings}
+        inGame={inGame}
+        aiTakeover={
+          socket.gameView?.players.find((p) => p.playerId === socket.playerId)?.aiTakeover ?? false
+        }
+        onToggleAiTakeover={(v) => {
+          sound.play('click');
+          socket.toggleAiTakeover(v);
+        }}
+        onLeaveGame={() => {
+          sound.play('click');
+          socket.leaveRoom();
+        }}
       />
     </div>
   );
