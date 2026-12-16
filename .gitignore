@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-server/
+tools/
+logs/
+# Keep lightweight processed WebP assets (~6MB) in Git for cloud deployment;
+# exclude huge raw phone/CamScanner originals from Git uploads:
+卡牌图片/
+assets/generated_raw/
+*.log
+.DS_Store
+Thumbs.db

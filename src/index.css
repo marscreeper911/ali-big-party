@@ -1,0 +1,133 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --ali-red: #d94235;
+    --ali-amber: #e9a52c;
+    --ali-gold: #f5cc68;
+    --ali-parchment: #fbf4e4;
+    --ali-parchment-deep: #f0dfbc;
+    --ali-ink: #3a2618;
+    --ali-teal: #2d826e;
+    --ali-indigo: #393b7a;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.font-storybook {
+  font-family: 'ZCOOL KuaiLe', 'Ma Shan Zheng', 'Noto Sans SC', cursive, sans-serif;
+}
+
+/* Warm storybook tabletop felt texture */
+.ali-table-bg {
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(233, 165, 44, 0.22) 0%, rgba(168, 92, 42, 0.12) 38%, rgba(36, 20, 12, 0.92) 100%),
+    radial-gradient(circle at 18% 18%, rgba(217, 66, 53, 0.14) 0%, transparent 45%),
+    radial-gradient(circle at 82% 82%, rgba(45, 130, 110, 0.14) 0%, transparent 45%),
+    linear-gradient(160deg, #3c2417 0%, #2a180f 55%, #1f120b 100%);
+}
+
+/* Parchment card/modal surface */
+.ali-parchment {
+  background: linear-gradient(180deg, #fdf8ec 0%, #f6e7c8 100%);
+  border: 2px solid #d79c3a;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    inset 0 0 24px rgba(215, 156, 58, 0.18),
+    0 12px 32px rgba(20, 10, 4, 0.45);
+}
+
+/* Storybook ribbon button */
+.ali-btn-primary {
+  background: linear-gradient(180deg, #ef5d4a 0%, #cc3628 100%);
+  color: #fffaf0;
+  border: 2px solid #f7cf73;
+  box-shadow:
+    0 4px 0 #8d1f15,
+    0 8px 18px rgba(15, 6, 2, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.14s ease, filter 0.14s ease;
+}
+.ali-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+.ali-btn-primary:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #8d1f15, 0 4px 8px rgba(15, 6, 2, 0.3);
+}
+.ali-btn-primary:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.ali-btn-gold {
+  background: linear-gradient(180deg, #f8d46c 0%, #df9b26 100%);
+  color: #3a220c;
+  border: 2px solid #fff0b8;
+  box-shadow:
+    0 4px 0 #9c640e,
+    0 6px 14px rgba(15, 6, 2, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), filter 0.14s ease;
+}
+.ali-btn-gold:hover:not(:disabled) {
+  filter: brightness(1.05);
+  transform: translateY(-1px);
+}
+.ali-btn-gold:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #9c640e;
+}
+
+/* 3D Card Perspective Utilities */
+.perspective-1200 {
+  perspective: 1200px;
+}
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+/* Soft playable hint glow (only active when hints enabled) */
+@keyframes aliHintPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px #f7cf60, 0 0 18px rgba(247, 207, 96, 0.72);
+  }
+  50% {
+    box-shadow: 0 0 0 3px #ffe89e, 0 0 28px rgba(247, 207, 96, 0.98);
+  }
+}
+.card-hint-glow {
+  animation: aliHintPulse 1.8s ease-in-out infinite;
+}
+
+/* Subtle custom scrollbars for hand & logs */
+.ali-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.ali-scroll::-webkit-scrollbar-track {
+  background: rgba(58, 38, 24, 0.15);
+  border-radius: 999px;
+}
+.ali-scroll::-webkit-scrollbar-thumb {
+  background: rgba(215, 156, 58, 0.55);
+  border-radius: 999px;
+}
+.ali-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(215, 156, 58, 0.85);
+}

@@ -1,0 +1,1734 @@
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  BookOpen,
+  Check,
+  Copy,
+  Eye,
+  Lightbulb,
+  Mic,
+  ScrollText,
+  Settings,
+  Shield,
+  Sparkles,
+  Swords,
+  X,
+  Zap,
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CARD_BACKS,
+  HP_CARD_IMAGES,
+  ROLES,
+  calcDistance,
+  computePlayHints,
+  getAttackRange,
+  getEffectiveCardDescription,
+  getEffectiveCardImage,
+  inAttackRange,
+} from '../../shared/cards';
+import type {
+  ActivateSkillAction,
+  GameCardInstance,
+  GameView,
+  PlayCardAction,
+  PlayerPublicView,
+  RespondPromptAction,
+} from '../../shared/types';
+import type { SoundEffectName } from '../hooks/useSound';
+import { ActionOverlay, isModalPrompt } from './ActionOverlay';
+import { AudioControl } from './AudioControl';
+import { Card3D } from './Card3D';
+import { CharacterSelectModal } from './CharacterSelectModal';
+import { HpCardStack } from './HpCardStack';
+import { PlayerSeat } from './PlayerSeat';
+import { VictoryModal } from './VictoryModal';
+
+interface GameTableProps {
+  view: GameView;
+  isHost: boolean;
+  showPlayHints: boolean;
+  soundEnabled: boolean;
+  volume: number;
+  onToggleSound: (v: boolean) => void;
+  onVolumeChange: (v: number) => void;
+  onPlaySound: (name: SoundEffectName) => void;
+  onOpenRulebook: () => void;
+  onOpenSettings: () => void;
+  onPickCharacter: (charId: string) => void;
+  onPlayCard: (action: PlayCardAction) => void;
+  onActivateSkill: (action: ActivateSkillAction) => void;
+  onEndPlayPhase: () => void;
+  onRespondPrompt: (res: RespondPromptAction) => void;
+  onPlayAgain: () => void;
+  onBackToRoom: () => void;
+  onLeave: () => void;
+}
+
+const PHASE_LABELS: Record<string, string> = {
+  setup_char_ali: '阿狸选将',
+  setup_char_others: '暗选武将',
+  start: '开始阶段',
+  judge: '判定阶段',
+  draw: '摸牌阶段',
+  play: '出牌阶段',
+  discard: '弃牌阶段',
+  end: '结束阶段',
+  game_over: '游戏结束',
+};
+
+type SpecialMode =
+  | null
+  | 'skill_yiwang'
+  | 'skill_woxiangxin'
+  | 'skill_chuipaopao'
+  | 'skill_yutian'
+  | 'skill_fangxiang'
+  | 'skill_riguang'
+  | 'skill_yaowang'
+  | 'skill_mojing'
+  | 'convert_motianlun'
+  | 'convert_sha'
+  | 'convert_shengdan'
+  | 'convert_nvshen';
+
+export function GameTable({
+  view,
+  isHost,
+  showPlayHints,
+  soundEnabled,
+  volume,
+  onToggleSound,
+  onVolumeChange,
+  onPlaySound,
+  onOpenRulebook,
+  onOpenSettings,
+  onPickCharacter,
+  onPlayCard,
+  onActivateSkill,
+  onEndPlayPhase,
+  onRespondPrompt,
+  onPlayAgain,
+  onBackToRoom,
+  onLeave,
+}: GameTableProps) {
+  const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
+  const [selectedTargetIds, setSelectedTargetIds] = useState<string[]>([]);
+  const [specialMode, setSpecialMode] = useState<SpecialMode>(null);
+  const [copiedLogs, setCopiedLogs] = useState(false);
+  const [zoomItem, setZoomItem] = useState<{
+    title: string;
+    subtitle?: string;
+    image: string;
+    desc: string;
+    gameCard?: GameCardInstance;
+  } | null>(null);
+  const [showLogDrawer, setShowLogDrawer] = useState(false);
+
+  const me = view.players.find((p) => p.playerId === view.viewerId);
+  const opponents = useMemo(() => {
+    const myIdx = view.players.findIndex((p) => p.playerId === view.viewerId);
+    if (myIdx === -1) return view.players;
+    const res: PlayerPublicView[] = [];
+    for (let i = 1; i < view.players.length; i++) {
+      res.push(view.players[(myIdx + i) % view.players.length]);
+    }
+    return res;
+  }, [view.players, view.viewerId]);
+
+  const isMyTurn = view.currentTurnPlayerId === view.viewerId;
+  const isMyPlayPhase = isMyTurn && view.phase === 'play' && !view.prompt;
+  const inlinePrompt = view.prompt && !isModalPrompt(view.prompt) ? view.prompt : null;
+
+  // Trigger organic Foley sounds on incoming table events
+  const lastLogIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const latest = view.logs[view.logs.length - 1];
+    if (!latest || latest.id === lastLogIdRef.current) return;
+    lastLogIdRef.current = latest.id;
+
+    switch (latest.kind) {
+      case 'play_card':
+        onPlaySound(
+          latest.card?.designId === 'basic_sha' || latest.card?.designId === 'skill_mimi'
+            ? 'cardPlayHeavy'
+            : 'cardPlay'
+        );
+        break;
+      case 'damage':
+        onPlaySound('damage');
+        break;
+      case 'heal':
+        onPlaySound('heal');
+        break;
+      case 'skill':
+        onPlaySound('skill');
+        break;
+      case 'judge':
+      case 'reveal':
+        onPlaySound('cardFlip');
+        break;
+      case 'draw':
+        onPlaySound('cardDeal');
+        break;
+      case 'equip':
+        onPlaySound('cardPlay');
+        break;
+      case 'system':
+        if (latest.text.includes('的回合') && latest.actorId === view.viewerId) {
+          onPlaySound('turnStart');
+        } else if (latest.text.includes('洗混')) {
+          onPlaySound('shuffle');
+        }
+        break;
+    }
+  }, [view.logs, view.viewerId, onPlaySound]);
+
+  // Victory / Defeat fanfare
+  const playedVictoryRef = useRef(false);
+  useEffect(() => {
+    if (view.winner && !playedVictoryRef.current) {
+      playedVictoryRef.current = true;
+      onPlaySound(view.winner.winnerIds.includes(view.viewerId) ? 'victory' : 'defeat');
+    } else if (!view.winner) {
+      playedVictoryRef.current = false;
+    }
+  }, [view.winner, view.viewerId, onPlaySound]);
+
+  // Reset local selection when phase/prompt/turn changes
+  useEffect(() => {
+    setSelectedCardIds([]);
+    setSelectedTargetIds([]);
+    setSpecialMode(null);
+  }, [view.phase, view.currentTurnPlayerId, view.prompt?.id]);
+
+  // Optional play hints ONLY when explicitly turned ON (DEFAULT OFF!)
+  const hints = useMemo(() => {
+    if (!showPlayHints) return { playableCardIds: [] as string[], tip: '' };
+    return computePlayHints(view);
+  }, [showPlayHints, view]);
+
+  const myHand = me?.hand ?? [];
+  const primarySelectedCard =
+    selectedCardIds.length > 0 ? myHand.find((c) => c.id === selectedCardIds[0]) : undefined;
+
+  // Check per-card eligibility & conversion badge during inline prompts or active skill modes
+  const getHandCardMeta = (card: GameCardInstance): { disabled: boolean; badge?: string } => {
+    if (!me) return { disabled: false };
+    const cid = me.character?.id;
+
+    if (inlinePrompt) {
+      if (inlinePrompt.type === 'respond_shan') {
+        if (card.designId === 'basic_shan') return { disabled: false, badge: '闪避' };
+        if (cid === 'char_yangguang' && card.designId === 'basic_sha')
+          return { disabled: false, badge: '阳光·当【闪】' };
+        if (cid === 'char_shizhong' && card.color === 'black')
+          return { disabled: false, badge: '时钟·当【闪】' };
+        return { disabled: true };
+      }
+      if (inlinePrompt.type === 'respond_sha' || inlinePrompt.type === 'choose_liwu_sha') {
+        if (me.equipment.weapon?.designId === 'equip_motianlun') {
+          return {
+            disabled: false,
+            badge: card.designId === 'basic_sha' ? '杀' : '摩天轮(2牌)',
+          };
+        }
+        if (card.designId === 'basic_sha') return { disabled: false, badge: '出杀' };
+        if (cid === 'char_yangguang' && card.designId === 'basic_shan')
+          return { disabled: false, badge: '阳光·当【杀】' };
+        if ((cid === 'char_xuanzhuanmuma' || cid === 'char_shuguang') && card.color === 'red')
+          return { disabled: false, badge: `${me.character?.name}·当【杀】` };
+        return { disabled: true };
+      }
+      if (inlinePrompt.type === 'respond_qiu') {
+        return card.designId === 'basic_qiu'
+          ? { disabled: false, badge: '救援' }
+          : { disabled: true };
+      }
+      if (inlinePrompt.type === 'respond_mofa') {
+        if (card.designId === 'skill_mofa') return { disabled: false, badge: '魔法抵消' };
+        if (cid === 'char_mengxiangdechibang' && card.suit === 'club')
+          return { disabled: false, badge: '梅花·当【魔法】' };
+        if (cid === 'char_xunlongji') return { disabled: false, badge: '驯龙·当【魔法】' };
+        return { disabled: true };
+      }
+      return { disabled: false };
+    }
+
+    // Active special conversion modes during play phase
+    if (specialMode === 'convert_sha') {
+      if (cid === 'char_yangguang') {
+        return card.designId === 'basic_shan'
+          ? { disabled: false, badge: '当【杀】' }
+          : { disabled: true };
+      }
+      if (cid === 'char_fenfangdeyuanye') {
+        return card.color === 'black' ? { disabled: false, badge: '黑牌当【杀】' } : { disabled: true };
+      }
+      return card.color === 'red' ? { disabled: false, badge: '红牌当【杀】' } : { disabled: true };
+    }
+    if (specialMode === 'convert_shengdan') {
+      return card.color === 'black' ? { disabled: false, badge: '当【圣诞快乐】' } : { disabled: true };
+    }
+    if (specialMode === 'convert_nvshen') {
+      return card.suit === 'diamond' ? { disabled: false, badge: '当【女神】' } : { disabled: true };
+    }
+    if (specialMode === 'skill_mojing') {
+      return card.designId === 'basic_sha' ? { disabled: false, badge: '魔镜双杀' } : { disabled: true };
+    }
+    if (specialMode === 'convert_motianlun') {
+      return { disabled: false, badge: '合当【杀】' };
+    }
+
+    return { disabled: false };
+  };
+
+  // Determine how many targets & which players are selectable right now
+  const targetConfig = useMemo(() => {
+    if (!me || !me.alive) return { needed: 0, max: 0, validIds: new Set<string>() };
+
+    if (inlinePrompt?.type === 'choose_feixiang_redirect') {
+      return {
+        needed: 1,
+        max: 1,
+        validIds: new Set(inlinePrompt.availableTargetIds ?? []),
+      };
+    }
+
+    if (!isMyPlayPhase) return { needed: 0, max: 0, validIds: new Set<string>() };
+
+    const aliveOthers = view.players.filter((p) => p.alive && p.playerId !== me.playerId);
+
+    if (specialMode === 'skill_yiwang') {
+      return {
+        needed: 1,
+        max: 1,
+        validIds: new Set(view.players.filter((p) => p.alive && p.hp < p.maxHp).map((p) => p.playerId)),
+      };
+    }
+    if (specialMode === 'skill_woxiangxin') {
+      return { needed: 2, max: 2, validIds: new Set(view.players.filter((p) => p.alive).map((p) => p.playerId)) };
+    }
+    if (specialMode === 'skill_chuipaopao') {
+      return {
+        needed: 1,
+        max: 2,
+        validIds: new Set(aliveOthers.filter((p) => p.handCount > 0).map((p) => p.playerId)),
+      };
+    }
+    if (specialMode === 'skill_yutian' || specialMode === 'skill_fangxiang' || specialMode === 'skill_riguang') {
+      return { needed: 1, max: 1, validIds: new Set(aliveOthers.map((p) => p.playerId)) };
+    }
+    if (specialMode === 'skill_mojing') {
+      return {
+        needed: 1,
+        max: 1,
+        validIds: new Set(
+          aliveOthers
+            .filter((t) => !(t.character?.id === 'char_yuyanzhilong' && t.handCount === 0))
+            .map((p) => p.playerId)
+        ),
+      };
+    }
+    if (specialMode === 'convert_motianlun' || specialMode === 'convert_sha') {
+      return {
+        needed: 1,
+        max: 1,
+        validIds: new Set(
+          aliveOthers
+            .filter(
+              (t) =>
+                inAttackRange(view.players, me.playerId, t.playerId) &&
+                !(t.character?.id === 'char_yuyanzhilong' && t.handCount === 0)
+            )
+            .map((p) => p.playerId)
+        ),
+      };
+    }
+    if (specialMode === 'convert_shengdan') {
+      return {
+        needed: 1,
+        max: 1,
+        validIds: new Set(
+          aliveOthers
+            .filter(
+              (t) => t.handCount > 0 || Object.values(t.equipment).some(Boolean) || t.judgeZone.length > 0
+            )
+            .map((p) => p.playerId)
+        ),
+      };
+    }
+    if (specialMode === 'convert_nvshen') {
+      return {
+        needed: 1,
+        max: 1,
+        validIds: new Set(
+          aliveOthers
+            .filter(
+              (t) =>
+                t.character?.id !== 'char_mengxiangdechibang' &&
+                t.character?.id !== 'char_aishangni' &&
+                !t.judgeZone.some((j) => j.asType === 'skill_nvshen')
+            )
+            .map((p) => p.playerId)
+        ),
+      };
+    }
+
+    if (!primarySelectedCard) return { needed: 0, max: 0, validIds: new Set<string>() };
+
+    const d = primarySelectedCard.designId;
+    if (d === 'basic_sha') {
+      const isLast = me.equipment.weapon?.designId === 'equip_lansefengche' && myHand.length === 1;
+      return {
+        needed: 1,
+        max: isLast ? 3 : 1,
+        validIds: new Set(
+          aliveOthers
+            .filter(
+              (t) =>
+                inAttackRange(view.players, me.playerId, t.playerId) &&
+                !(t.character?.id === 'char_yuyanzhilong' && t.handCount === 0)
+            )
+            .map((p) => p.playerId)
+        ),
+      };
+    }
+    if (d === 'skill_shengdankuaile') {
+      return {
+        needed: 1,
+        max: 1,
+        validIds: new Set(
+          aliveOthers
+            .filter(
+              (t) => t.handCount > 0 || Object.values(t.equipment).some(Boolean) || t.judgeZone.length > 0
+            )
+            .map((p) => p.playerId)
+        ),
+      };
+    }
+    if (d === 'skill_lansemengxiang') {
+      return {
+        needed: 1,
+        max: 1,
+        validIds: new Set(
+          aliveOthers
+            .filter(
+              (t) =>
+                calcDistance(view.players, me.playerId, t.playerId) <= 1 &&
+                t.character?.id !== 'char_aishangni' &&
+                (t.handCount > 0 || Object.values(t.equipment).some(Boolean) || t.judgeZone.length > 0)
+            )
+            .map((p) => p.playerId)
+        ),
+      };
+    }
+    if (d === 'skill_libairi') {
+      return {
+        needed: 1,
+        max: 1,
+        validIds: new Set(
+          aliveOthers
+            .filter((t) => !(t.character?.id === 'char_yuyanzhilong' && t.handCount === 0))
+            .map((p) => p.playerId)
+        ),
+      };
+    }
+    if (d === 'skill_nvshen') {
+      return {
+        needed: 1,
+        max: 1,
+        validIds: new Set(
+          aliveOthers
+            .filter(
+              (t) =>
+                t.character?.id !== 'char_mengxiangdechibang' &&
+                t.character?.id !== 'char_aishangni' &&
+                !t.judgeZone.some((j) => j.asType === 'skill_nvshen')
+            )
+            .map((p) => p.playerId)
+        ),
+      };
+    }
+    if (d === 'skill_liwu') {
+      if (selectedTargetIds.length === 0) {
+        return {
+          needed: 2,
+          max: 2,
+          validIds: new Set(aliveOthers.filter((t) => Boolean(t.equipment.weapon)).map((p) => p.playerId)),
+        };
+      }
+      const holder = view.players.find((p) => p.playerId === selectedTargetIds[0]);
+      if (holder) {
+        return {
+          needed: 2,
+          max: 2,
+          validIds: new Set(
+            view.players
+              .filter(
+                (t) =>
+                  t.alive &&
+                  t.playerId !== holder.playerId &&
+                  inAttackRange(view.players, holder.playerId, t.playerId)
+              )
+              .map((p) => p.playerId)
+          ),
+        };
+      }
+    }
+
+    return { needed: 0, max: 0, validIds: new Set<string>() };
+  }, [me, inlinePrompt, isMyPlayPhase, specialMode, primarySelectedCard, view.players, myHand.length, selectedTargetIds]);
+
+  const maxCardSelect = useMemo(() => {
+    if (inlinePrompt) {
+      if (inlinePrompt.type === 'choose_discard') return inlinePrompt.requiredCount ?? 1;
+      if (inlinePrompt.type === 'choose_weapon_effect' && inlinePrompt.weaponName === '金斧头') return 2;
+      if (
+        (inlinePrompt.type === 'respond_sha' || inlinePrompt.type === 'choose_liwu_sha') &&
+        me?.equipment.weapon?.designId === 'equip_motianlun'
+      ) {
+        return 2;
+      }
+      return 1;
+    }
+    if (specialMode === 'skill_yiwang' || specialMode === 'skill_mojing' || specialMode === 'convert_motianlun') {
+      return 2;
+    }
+    if (specialMode === 'skill_fangxiang' || specialMode === 'skill_riguang' || specialMode === 'skill_yaowang') {
+      return myHand.length || 1;
+    }
+    return 1;
+  }, [inlinePrompt, specialMode, me?.equipment.weapon?.designId, myHand.length]);
+
+  const toggleCardSelection = (cardId: string) => {
+    onPlaySound('click');
+    setSelectedTargetIds([]);
+    setSelectedCardIds((prev) => {
+      if (prev.includes(cardId)) return prev.filter((id) => id !== cardId);
+      if (maxCardSelect === 1) return [cardId];
+      if (prev.length >= maxCardSelect) return [...prev.slice(1), cardId];
+      return [...prev, cardId];
+    });
+  };
+
+  const toggleTargetSelection = (pid: string) => {
+    onPlaySound('click');
+    setSelectedTargetIds((prev) => {
+      if (prev.includes(pid)) return prev.filter((x) => x !== pid);
+      if (targetConfig.max === 1) return [pid];
+      if (prev.length >= targetConfig.max) return [...prev.slice(1), pid];
+      return [...prev, pid];
+    });
+  };
+
+  const canUseShaNow = useMemo(() => {
+    if (!me) return false;
+    const unlimited =
+      me.equipment.weapon?.designId === 'equip_chunjie' ||
+      me.character?.id === 'char_xiangcai' ||
+      me.character?.id === 'char_zhongta';
+    return unlimited || me.shaUsedThisTurn < 1;
+  }, [me]);
+
+  const canConfirmPlay = useMemo(() => {
+    if (!isMyPlayPhase || !me) return false;
+    if (specialMode) {
+      if (specialMode === 'skill_yiwang') return selectedCardIds.length === 2 && selectedTargetIds.length === 1;
+      if (specialMode === 'skill_woxiangxin') return selectedCardIds.length === 1 && selectedTargetIds.length === 2;
+      if (specialMode === 'skill_chuipaopao') return selectedTargetIds.length >= 1;
+      if (specialMode === 'skill_yutian') return selectedTargetIds.length === 1 && myHand.length > 0;
+      if (specialMode === 'skill_fangxiang' || specialMode === 'skill_riguang') {
+        return selectedCardIds.length >= 1 && selectedTargetIds.length === 1;
+      }
+      if (specialMode === 'skill_yaowang') return selectedCardIds.length >= 1;
+      if (specialMode === 'skill_mojing') {
+        return canUseShaNow && selectedCardIds.length === 2 && selectedTargetIds.length === 1;
+      }
+      if (specialMode === 'convert_motianlun') {
+        return canUseShaNow && selectedCardIds.length === 2 && selectedTargetIds.length === 1;
+      }
+      if (specialMode === 'convert_sha') {
+        return canUseShaNow && selectedCardIds.length === 1 && selectedTargetIds.length === 1;
+      }
+      if (specialMode === 'convert_shengdan' || specialMode === 'convert_nvshen') {
+        return selectedCardIds.length === 1 && selectedTargetIds.length === 1;
+      }
+      return false;
+    }
+
+    if (!primarySelectedCard) return false;
+    if (primarySelectedCard.designId === 'basic_shan' || primarySelectedCard.designId === 'skill_mofa') {
+      return false;
+    }
+    if (primarySelectedCard.designId === 'basic_qiu' && me.hp >= me.maxHp) return false;
+    if (primarySelectedCard.designId === 'basic_sha' && !canUseShaNow) return false;
+    if (targetConfig.needed > 0 && selectedTargetIds.length < targetConfig.needed) return false;
+    return true;
+  }, [isMyPlayPhase, me, specialMode, selectedCardIds, selectedTargetIds, myHand.length, primarySelectedCard, targetConfig.needed, canUseShaNow]);
+
+  const handleConfirmPlay = () => {
+    if (!canConfirmPlay || !me) return;
+
+    if (
+      specialMode === 'skill_yiwang' ||
+      specialMode === 'skill_woxiangxin' ||
+      specialMode === 'skill_chuipaopao' ||
+      specialMode === 'skill_yutian' ||
+      specialMode === 'skill_fangxiang' ||
+      specialMode === 'skill_riguang' ||
+      specialMode === 'skill_yaowang'
+    ) {
+      onActivateSkill({
+        skillId: `char_${specialMode.replace('skill_', '')}`,
+        cardIds: selectedCardIds,
+        targetIds: selectedTargetIds,
+      });
+    } else if (specialMode === 'skill_mojing') {
+      onPlayCard({ cardIds: selectedCardIds, targetIds: selectedTargetIds, asDesignId: 'basic_sha', skillId: 'char_mojing' });
+    } else if (specialMode === 'convert_motianlun' || specialMode === 'convert_sha') {
+      onPlayCard({ cardIds: selectedCardIds, targetIds: selectedTargetIds, asDesignId: 'basic_sha' });
+    } else if (specialMode === 'convert_shengdan') {
+      onPlayCard({ cardIds: selectedCardIds, targetIds: selectedTargetIds, asDesignId: 'skill_shengdankuaile' });
+    } else if (specialMode === 'convert_nvshen') {
+      onPlayCard({ cardIds: selectedCardIds, targetIds: selectedTargetIds, asDesignId: 'skill_nvshen' });
+    } else {
+      onPlayCard({ cardIds: selectedCardIds, targetIds: selectedTargetIds });
+    }
+    setSelectedCardIds([]);
+    setSelectedTargetIds([]);
+    setSpecialMode(null);
+  };
+
+  // Active Skill Buttons available to viewer during play phase
+  const activeSkillButtons = useMemo(() => {
+    if (!me || !me.alive || !isMyPlayPhase || !me.character) return [];
+    const cid = me.character.id;
+    const used = (id: string) => me.usedSkillsThisTurn.includes(id);
+    const btns: Array<{ mode: SpecialMode; label: string; instant?: () => void; desc: string }> = [];
+
+    if (cid === 'char_yiwang' && !used(cid))
+      btns.push({ mode: 'skill_yiwang', label: '遗忘(弃2双回)', desc: '选2张手牌 + 1名不满血角色' });
+    if (cid === 'char_woxiangxin' && !used(cid))
+      btns.push({ mode: 'skill_woxiangxin', label: '我相信(离间)', desc: '选1张牌 + 2名角色决斗' });
+    if (cid === 'char_chuipaopao' && !used(cid))
+      btns.push({ mode: 'skill_chuipaopao', label: '吹泡泡(偷看)', desc: '选1~2名有手牌角色偷看' });
+    if (cid === 'char_yutian' && !used(cid) && myHand.length > 0)
+      btns.push({ mode: 'skill_yutian', label: '雨天(反间)', desc: '选1名角色猜花色抽牌' });
+    if (cid === 'char_yongshi')
+      btns.push({
+        mode: null,
+        label: '勇士(失1血摸2)',
+        desc: '立即失去1点体力摸2张牌',
+        instant: () => onActivateSkill({ skillId: 'char_yongshi' }),
+      });
+    if (cid === 'char_fangxiang' && myHand.length > 0)
+      btns.push({ mode: 'skill_fangxiang', label: '方向(分牌)', desc: '选任意手牌 + 1名角色给出' });
+    if (cid === 'char_riguang' && myHand.length > 0)
+      btns.push({ mode: 'skill_riguang', label: '日光(分牌)', desc: '选任意手牌 + 1名角色给出' });
+    if (cid === 'char_yaowang' && !used(cid) && myHand.length > 0)
+      btns.push({ mode: 'skill_yaowang', label: '遥望(重铸)', desc: '选任意张手牌弃置摸等量' });
+    if (cid === 'char_mojing' && canUseShaNow)
+      btns.push({ mode: 'skill_mojing', label: '魔镜(双杀)', desc: '选2张杀 + 任意1名目标(无视距离)' });
+    if (cid === 'char_yangwang')
+      btns.push({ mode: 'convert_shengdan', label: '仰望(黑牌拆)', desc: '选1张黑牌当「圣诞快乐」' });
+    if (cid === 'char_feixiang')
+      btns.push({ mode: 'convert_nvshen', label: '飞翔(方块女神)', desc: '选1张方块牌当「女神」' });
+    if (
+      canUseShaNow &&
+      (cid === 'char_yangguang' ||
+        cid === 'char_xiangban' ||
+        cid === 'char_xuanzhuanmuma' ||
+        cid === 'char_shuguang' ||
+        cid === 'char_fenfangdeyuanye')
+    ) {
+      btns.push({ mode: 'convert_sha', label: `${me.character.name}(转杀)`, desc: '选符合条件的手牌当「杀」' });
+    }
+    if (canUseShaNow && me.equipment.weapon?.designId === 'equip_motianlun' && myHand.length >= 2) {
+      btns.push({ mode: 'convert_motianlun', label: '摩天轮(2牌当杀)', desc: '选2张手牌当「杀」' });
+    }
+    return btns;
+  }, [me, isMyPlayPhase, myHand.length, onActivateSkill, canUseShaNow]);
+
+  // Live Play-by-Play Narrator (latest 3 meaningful gameplay events)
+  const liveNarrations = useMemo(() => {
+    return view.logs.slice(-3);
+  }, [view.logs]);
+
+  const copyMatchLogs = async () => {
+    onPlaySound('click');
+    const txt = view.logs
+      .map((l) => `[${new Date(l.timestamp).toLocaleTimeString('zh-CN', { hour12: false })}] ${l.text}`)
+      .join('\n');
+    try {
+      await navigator.clipboard.writeText(txt);
+      setCopiedLogs(true);
+      setTimeout(() => setCopiedLogs(false), 2000);
+    } catch {}
+  };
+
+  const currentActor = view.players.find((p) => p.playerId === view.currentTurnPlayerId);
+  const myRole = me?.role ? ROLES[me.role] : null;
+
+  return (
+    <div className="ali-table-bg relative flex h-dvh w-full flex-col overflow-hidden text-[#fff5df]">
+      {/* ==================== TOP HEADER BAR ==================== */}
+      <header className="z-20 flex shrink-0 items-center justify-between gap-2 border-b border-[#e5b357]/30 bg-[#23130a]/85 px-2.5 py-2 sm:px-4 backdrop-blur-md">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="font-storybook hidden sm:inline text-lg text-[#f7cf73]">阿狸大聚会</span>
+          <span className="rounded-lg border border-[#f5cc68]/50 bg-[#3d2314] px-2 py-0.5 text-[11px] font-black text-[#fce19c]">
+            房间 {view.roomCode}
+          </span>
+          <span className="truncate rounded-lg bg-[#cc3628]/90 px-2.5 py-0.5 text-[11px] sm:text-xs font-bold text-white shadow">
+            第 {view.roundNumber} 轮 · {currentActor?.name ?? ''} · {PHASE_LABELS[view.phase] ?? view.phase}
+          </span>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              onPlaySound('click');
+              setShowLogDrawer((v) => !v);
+            }}
+            title="完整战报日志"
+            className="flex h-9 items-center gap-1 rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 px-2.5 text-xs font-bold text-[#fce8b2] hover:bg-[#52301b]"
+          >
+            <ScrollText className="h-4 w-4" />
+            <span className="hidden md:inline">战报</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onPlaySound('pageTurn');
+              onOpenRulebook();
+            }}
+            title="翻阅官方玩法说明书"
+            className="flex h-9 items-center gap-1 rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 px-2.5 text-xs font-bold text-[#fce8b2] hover:bg-[#52301b]"
+          >
+            <BookOpen className="h-4 w-4" />
+            <span className="hidden sm:inline">说明书</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onPlaySound('click');
+              onOpenSettings();
+            }}
+            title="对局设置（含出牌提示开关）"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 text-[#fce8b2] hover:bg-[#52301b]"
+          >
+            <Settings className="h-4 w-4" />
+          </button>
+
+          <AudioControl
+            enabled={soundEnabled}
+            volume={volume}
+            onToggle={onToggleSound}
+            onVolumeChange={onVolumeChange}
+            onTestClick={() => onPlaySound('click')}
+          />
+        </div>
+      </header>
+
+      {/* ==================== MAIN TABLETOP AREA ==================== */}
+      {/* ---------- A. DEDICATED MOBILE PORTRAIT LAYOUT (< 768px) ---------- */}
+      <main className="relative flex flex-1 min-h-0 flex-col justify-between overflow-hidden px-2 py-1.5 md:hidden">
+        {/* M1. Compact Swipeable Opponents Strip */}
+        <section className="ali-scroll z-10 flex shrink-0 items-stretch gap-2 overflow-x-auto pb-1 snap-x">
+          {opponents.map((opp) => {
+            const dist = me ? calcDistance(view.players, me.playerId, opp.playerId) : 1;
+            const isSelectable = targetConfig.validIds.has(opp.playerId);
+            const isSelected = selectedTargetIds.includes(opp.playerId);
+            const roleInfo = opp.role ? ROLES[opp.role] : null;
+            const oppHpImg = HP_CARD_IMAGES[Math.max(0, Math.min(5, opp.hp))] ?? HP_CARD_IMAGES[0];
+            return (
+              <div
+                key={opp.playerId}
+                onClick={() => {
+                  if (isSelectable) toggleTargetSelection(opp.playerId);
+                  else if (opp.character) {
+                    onPlaySound('click');
+                    setZoomItem({
+                      title: `${opp.name} · ${opp.character.name}`,
+                      subtitle: `体力 ${opp.hp}/${opp.maxHp} · 距离 ${dist >= 99 ? '—' : dist} · 手牌 ${opp.handCount}`,
+                      image: opp.character.frontImage,
+                      desc: opp.character.skillDescription,
+                    });
+                  }
+                }}
+                className={`snap-start relative flex w-[154px] shrink-0 flex-col rounded-xl border-2 p-1.5 select-none transition ${
+                  !opp.alive
+                    ? 'border-stone-600/60 bg-stone-900/75 opacity-60 grayscale'
+                    : isSelected
+                    ? 'border-[#ffe27a] bg-[#5a2b14] ring-2 ring-[#f7cf60]'
+                    : isSelectable
+                    ? 'border-[#f59e0b] bg-[#4c2614] ring-2 ring-[#f59e0b]/70'
+                    : view.currentTurnPlayerId === opp.playerId
+                    ? 'border-[#f7cf60] bg-[#442414]/95'
+                    : 'border-[#c68d3a]/50 bg-[#2f1a10]/90'
+                }`}
+              >
+                <div className="mb-1 flex items-center justify-between gap-1">
+                  <span className="truncate text-[11px] font-bold text-[#fff4dc]">{opp.name}</span>
+                  <span
+                    className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-black leading-none ${
+                      roleInfo ? 'bg-[#d94235] text-white' : 'bg-[#22120a] text-[#d8b77a]'
+                    }`}
+                  >
+                    {roleInfo ? roleInfo.name : '暗置'}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <img
+                    src={opp.character ? opp.character.frontImage : CARD_BACKS.character}
+                    alt={opp.character?.name ?? '武将'}
+                    className="h-12 w-9 shrink-0 rounded border border-[#e7b55c]/70 object-cover"
+                  />
+                  <div className="relative h-12 w-9 shrink-0 overflow-hidden rounded border border-[#7288e0]/60">
+                    <img src={oppHpImg} alt="HP" className="h-full w-full object-cover" />
+                    <span className="absolute bottom-0 inset-x-0 bg-[#18224a]/85 text-center text-[9px] font-black text-white">
+                      {Math.max(0, opp.hp)}/{opp.maxHp}
+                    </span>
+                  </div>
+                  <div className="min-w-0 flex-1 text-[10px]">
+                    <div className="font-storybook truncate text-xs text-[#ffe7a8]">
+                      {opp.character?.name ?? '...'}
+                    </div>
+                    <div className="mt-0.5 text-[#e0c492] whitespace-nowrap">
+                      牌{opp.handCount} · 距{dist >= 99 ? '—' : dist}
+                    </div>
+                  </div>
+                </div>
+
+                {(Object.values(opp.equipment).some(Boolean) || opp.judgeZone.length > 0) && (
+                  <div className="mt-1 flex gap-1 overflow-x-auto text-[9px] whitespace-nowrap">
+                    {opp.equipment.weapon && (
+                      <span className="rounded bg-rose-950 px-1 text-rose-200">
+                        ⚔{opp.equipment.weapon.name}
+                      </span>
+                    )}
+                    {opp.equipment.armor && (
+                      <span className="rounded bg-sky-950 px-1 text-sky-200">
+                        🛡{opp.equipment.armor.name}
+                      </span>
+                    )}
+                    {opp.equipment.horse_plus && (
+                      <span className="rounded bg-emerald-950 px-1 text-emerald-200">+1</span>
+                    )}
+                    {opp.equipment.horse_minus && (
+                      <span className="rounded bg-amber-950 px-1 text-amber-200">-1</span>
+                    )}
+                    {opp.judgeZone.map((j, i) => (
+                      <span key={i} className="rounded bg-purple-950 px-1 text-purple-200">
+                        ⚡{j.asType === 'skill_nvshen' ? '女' : '时'}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {isSelectable && (
+                  <div className="mt-1 rounded bg-[#f5cc68] py-0.5 text-center text-[9px] font-black text-[#3a220c]">
+                    {isSelected ? '✓ 已选目标' : '点选目标'}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </section>
+
+        {/* M2. Flexible Center Play Stage + 2-Line Live Narrator */}
+        <section className="flex flex-1 min-h-0 flex-col items-center justify-center gap-1.5 py-1 overflow-hidden">
+          <div className="relative flex w-full items-center justify-center rounded-2xl border border-[#f5cc68]/25 bg-[#1e1008]/50 px-2.5 py-2 min-h-[112px]">
+            <span className="absolute left-2 top-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-bold text-[#ffe6a3]">
+              牌堆 {view.drawPileCount}
+            </span>
+
+            {view.recentPlayed.length === 0 ? (
+              <div className="text-center text-xs text-[#d6b47e]/80">
+                <div className="font-storybook text-base text-[#f3cf87]">阿狸梦之城牌桌</div>
+                <div className="text-[10px]">点击任意卡牌可放大查看详情</div>
+              </div>
+            ) : (
+              <div className="flex items-center justify-center -space-x-2">
+                {view.recentPlayed.slice(-3).map((item) => (
+                  <div key={item.id} className="flex flex-col items-center">
+                    <Card3D
+                      frontImage={item.card.frontImage}
+                      gameCard={item.card}
+                      haopaiAsWanjian={view.settings.haopaiAsWanjian}
+                      size="xs"
+                      badgeText={item.label}
+                      onClick={() =>
+                        setZoomItem({
+                          title: `${item.card.name}（${item.card.suitSymbol}${item.card.rank}）`,
+                          subtitle: `${item.actorName}${item.targetName ? ` → ${item.targetName}` : ''}${item.label ? ` · ${item.label}` : ''}`,
+                          image: getEffectiveCardImage(item.card, view.settings.haopaiAsWanjian),
+                          desc: getEffectiveCardDescription(item.card, view.settings.haopaiAsWanjian),
+                          gameCard: item.card,
+                        })
+                      }
+                    />
+                    <span className="mt-0.5 max-w-[84px] truncate rounded bg-black/75 px-1.5 text-[9px] font-bold text-[#ffe6a3]">
+                      {item.actorName}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Mobile Compact Live Narrator (tap to open full battle log) */}
+          <button
+            type="button"
+            onClick={() => {
+              onPlaySound('click');
+              setShowLogDrawer(true);
+            }}
+            className="w-full rounded-xl border border-[#f5cc68]/35 bg-[#231209]/85 px-2.5 py-1.5 text-left"
+          >
+            <div className="flex items-start gap-1.5">
+              <span className="mt-0.5 shrink-0 rounded-full bg-[#cc3628] px-1.5 py-0.5 text-[9px] font-black text-white">
+                旁白
+              </span>
+              <div className="min-w-0 flex-1 space-y-0.5">
+                {liveNarrations.slice(-2).map((evt, idx, arr) => (
+                  <div
+                    key={evt.id}
+                    className={`truncate ${
+                      idx === arr.length - 1
+                        ? 'text-[11px] font-bold text-[#fff3cc]'
+                        : 'text-[10px] text-[#cbb082]'
+                    }`}
+                  >
+                    {evt.text}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </button>
+
+          {showPlayHints && hints.tip && (
+            <div className="flex w-full items-center gap-1 rounded-lg border border-[#f7cf60]/70 bg-[#4a2b10]/90 px-2.5 py-1 text-[11px] text-[#fff1c2]">
+              <Lightbulb className="h-3 w-3 shrink-0 text-[#f7cf60]" />
+              <span className="truncate">{hints.tip}</span>
+            </div>
+          )}
+        </section>
+
+        {/* M3. Ergonomic Mobile Bottom Dock */}
+        {me && (
+          <section className="z-20 shrink-0 -mx-2 rounded-t-2xl border-t-2 border-[#e5b357]/60 bg-gradient-to-b from-[#331c10]/96 to-[#1d0f08] px-2 pt-1.5 pb-1.5">
+            {/* Row A: Prompt or Play Action Controls */}
+            <div className="mb-1.5 flex items-center justify-between gap-1.5">
+              {inlinePrompt ? (
+                <div className="flex w-full flex-col gap-1.5 rounded-xl border border-[#f5cc68] bg-[#522414] px-2.5 py-1.5">
+                  <div className="text-[11px] font-black text-[#fff0c2] leading-snug">
+                    ⚡ {inlinePrompt.message}
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={
+                        selectedCardIds.length === 0 ||
+                        (inlinePrompt.type === 'choose_discard' &&
+                          selectedCardIds.length < (inlinePrompt.requiredCount ?? 1)) ||
+                        (inlinePrompt.type === 'choose_feixiang_redirect' &&
+                          selectedTargetIds.length < 1)
+                      }
+                      onClick={() => {
+                        onPlaySound('cardPlay');
+                        onRespondPrompt({
+                          promptId: inlinePrompt.id,
+                          accept: true,
+                          cardIds: selectedCardIds,
+                          targetIds: selectedTargetIds,
+                        });
+                      }}
+                      className="ali-btn-primary rounded-lg px-3 py-1 text-xs font-black"
+                    >
+                      确认打出({selectedCardIds.length})
+                    </button>
+                    {inlinePrompt.optional && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onPlaySound('click');
+                          onRespondPrompt({ promptId: inlinePrompt.id, accept: false });
+                        }}
+                        className="rounded-lg border border-[#f5cc68]/60 bg-[#2d170c] px-2.5 py-1 text-xs font-bold text-[#f3d49b]"
+                      >
+                        放弃
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : isMyPlayPhase ? (
+                <div className="flex w-full items-center gap-1.5">
+                  <div className="ali-scroll flex flex-1 items-center gap-1 overflow-x-auto">
+                    {activeSkillButtons.map((btn) => {
+                      const active = btn.mode !== null && specialMode === btn.mode;
+                      return (
+                        <button
+                          key={btn.label}
+                          type="button"
+                          onClick={() => {
+                            onPlaySound('skill');
+                            if (btn.instant) btn.instant();
+                            else {
+                              setSelectedCardIds([]);
+                              setSelectedTargetIds([]);
+                              setSpecialMode(active ? null : btn.mode);
+                            }
+                          }}
+                          className={`shrink-0 rounded-lg border px-2 py-1 text-[11px] font-black ${
+                            active
+                              ? 'border-[#ffe17d] bg-[#cc3628] text-white'
+                              : 'border-[#f5cc68]/60 bg-[#4b2916] text-[#ffe5a3]'
+                          }`}
+                        >
+                          ✨{btn.label}
+                        </button>
+                      );
+                    })}
+                    {!specialMode && primarySelectedCard && targetConfig.needed > 0 && (
+                      <span className="shrink-0 text-[11px] font-bold text-[#ffd873]">
+                        点上方目标({selectedTargetIds.length}/{targetConfig.needed})
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {(selectedCardIds.length > 0 || specialMode) && (
+                      <button
+                        type="button"
+                        disabled={!canConfirmPlay}
+                        onClick={handleConfirmPlay}
+                        className="ali-btn-primary rounded-lg px-3 py-1 text-xs font-black"
+                      >
+                        出牌
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPlaySound('click');
+                        onEndPlayPhase();
+                      }}
+                      className="ali-btn-gold rounded-lg px-2.5 py-1 text-xs font-black"
+                    >
+                      结束
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex w-full items-center justify-between text-[11px] text-[#e5c998]">
+                  <span className="truncate">
+                    {me.alive ? `${currentActor?.name ?? ''} 回合中...` : '观战中...'}
+                  </span>
+                  <span className="shrink-0 text-[10px] text-[#c8a774]">
+                    范围{getAttackRange(me)} · 手牌{myHand.length}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Row B: Ultra-Sleek Single-Line Self Status Strip */}
+            <div
+              onClick={() => {
+                if (me.character) {
+                  onPlaySound('click');
+                  setZoomItem({
+                    title: `${me.character.name}（我的武将）`,
+                    subtitle: `体力 ${me.hp}/${me.maxHp} · 身份：${myRole?.name ?? ''}`,
+                    image: me.character.frontImage,
+                    desc: me.character.skillDescription,
+                  });
+                }
+              }}
+              className="mb-1 flex items-center gap-2 rounded-xl border border-[#d79c3a]/40 bg-[#26140b]/90 px-2 py-1"
+            >
+              <div className="relative h-11 w-8 shrink-0 overflow-hidden rounded border border-[#f5cc68]">
+                <img
+                  src={me.character ? me.character.frontImage : CARD_BACKS.character}
+                  alt={me.character?.name ?? '武将'}
+                  className="h-full w-full object-cover"
+                />
+                {myRole && (
+                  <span className="absolute bottom-0 inset-x-0 bg-[#cc3628]/92 text-center text-[8px] font-black text-white leading-tight">
+                    {myRole.name}
+                  </span>
+                )}
+              </div>
+
+              <div className="relative h-11 w-8 shrink-0 overflow-hidden rounded border border-[#7288e0]/70">
+                <img
+                  src={HP_CARD_IMAGES[Math.max(0, Math.min(5, me.hp))] ?? HP_CARD_IMAGES[0]}
+                  alt="我的体力"
+                  className="h-full w-full object-cover"
+                />
+                <span className="absolute bottom-0 inset-x-0 bg-[#18224a]/85 text-center text-[9px] font-black text-white">
+                  {Math.max(0, me.hp)}/{me.maxHp}
+                </span>
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-storybook text-sm text-[#ffe5a0] truncate">
+                    {me.character?.name ?? me.name}
+                  </span>
+                  <span className="text-[10px] text-[#c8a774]">范围{getAttackRange(me)}</span>
+                </div>
+                <div className="ali-scroll mt-0.5 flex gap-1 overflow-x-auto text-[9px] whitespace-nowrap">
+                  {me.equipment.weapon && (
+                    <span className="rounded bg-rose-950 px-1.5 text-rose-200">
+                      ⚔{me.equipment.weapon.name}({me.equipment.weapon.attackRange ?? 1})
+                    </span>
+                  )}
+                  {me.equipment.armor && (
+                    <span className="rounded bg-sky-950 px-1.5 text-sky-200">
+                      🛡{me.equipment.armor.name}
+                    </span>
+                  )}
+                  {me.equipment.horse_plus && (
+                    <span className="rounded bg-emerald-950 px-1.5 text-emerald-200">
+                      +1{me.equipment.horse_plus.name}
+                    </span>
+                  )}
+                  {me.equipment.horse_minus && (
+                    <span className="rounded bg-amber-950 px-1.5 text-amber-200">
+                      -1{me.equipment.horse_minus.name}
+                    </span>
+                  )}
+                  {!Object.values(me.equipment).some(Boolean) && (
+                    <span className="text-[#9e7d54]">点击查看我的武将技能</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Row C: Smooth Horizontal Scrollable Mobile Hand Cards */}
+            <div className="ali-scroll flex items-end gap-1.5 overflow-x-auto pb-1 pt-5 px-1">
+              {myHand.map((card) => {
+                const isSel = selectedCardIds.includes(card.id);
+                const isHinted = showPlayHints && hints.playableCardIds.includes(card.id);
+                const meta = getHandCardMeta(card);
+                return (
+                  <motion.div
+                    key={card.id}
+                    animate={{ y: isSel ? -14 : 0 }}
+                    transition={{ type: 'spring', stiffness: 300, damping: 24 }}
+                    className="shrink-0"
+                  >
+                    <Card3D
+                      frontImage={card.frontImage}
+                      gameCard={card}
+                      haopaiAsWanjian={view.settings.haopaiAsWanjian}
+                      size="mobile"
+                      selected={isSel}
+                      highlighted={isHinted}
+                      disabled={meta.disabled}
+                      badgeText={meta.badge}
+                      onClick={() => toggleCardSelection(card.id)}
+                      onZoom={() => {
+                        onPlaySound('click');
+                        setZoomItem({
+                          title: `${card.name}（${card.suitSymbol}${card.rank}${card.isEx ? ' EX' : ''}）`,
+                          subtitle:
+                            card.type === 'basic'
+                              ? '基本牌'
+                              : card.type === 'equipment'
+                              ? '装备牌'
+                              : '技能牌',
+                          image: getEffectiveCardImage(card, view.settings.haopaiAsWanjian),
+                          desc: getEffectiveCardDescription(card, view.settings.haopaiAsWanjian),
+                          gameCard: card,
+                        });
+                      }}
+                    />
+                  </motion.div>
+                );
+              })}
+              {myHand.length === 0 && (
+                <div className="w-full py-8 text-center text-xs text-[#b8976a]">当前手牌为空</div>
+              )}
+            </div>
+          </section>
+        )}
+      </main>
+
+      {/* ---------- B. DESKTOP LANDSCAPE LAYOUT (>= 768px) ---------- */}
+      <main className="relative hidden md:flex flex-1 min-h-0 flex-col justify-between overflow-hidden px-4 py-1.5">
+        {/* 1. OPPONENTS RING */}
+        <section className="ali-scroll z-10 flex shrink-0 items-start gap-2.5 overflow-x-auto pb-1 sm:flex-wrap sm:justify-center sm:overflow-visible">
+          {opponents.map((opp) => {
+            const dist = me ? calcDistance(view.players, me.playerId, opp.playerId) : 1;
+            const isSelectable = targetConfig.validIds.has(opp.playerId);
+            const isSelected = selectedTargetIds.includes(opp.playerId);
+            return (
+              <PlayerSeat
+                key={opp.playerId}
+                player={opp}
+                distance={dist}
+                isCurrentTurn={view.currentTurnPlayerId === opp.playerId}
+                isWaiting={view.waitingForPlayerId === opp.playerId}
+                selectable={isSelectable}
+                selected={isSelected}
+                onSelect={() => toggleTargetSelection(opp.playerId)}
+                onInspect={() => {
+                  if (opp.character) {
+                    onPlaySound('click');
+                    setZoomItem({
+                      title: `${opp.name} · ${opp.character.name}`,
+                      subtitle: `体力 ${opp.hp}/${opp.maxHp} · 距离 ${dist >= 99 ? '—' : dist} · 手牌 ${opp.handCount}`,
+                      image: opp.character.frontImage,
+                      desc: opp.character.skillDescription,
+                    });
+                  }
+                }}
+              />
+            );
+          })}
+        </section>
+
+        {/* 2. CENTER TABLE: Deck Pile + Enlarged Played Showcase + Live Play-by-Play Narrator */}
+        <section className="relative my-1 flex flex-1 flex-col items-center justify-center gap-2 overflow-hidden">
+          <div className="flex items-center justify-center gap-4 sm:gap-7">
+            {/* Draw Pile Stack */}
+            <div className="hidden md:flex flex-col items-center gap-1">
+              <div className="relative">
+                <Card3D frontImage="" backImage={CARD_BACKS.game} faceDown size="sm" />
+                <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#f5cc68] bg-[#2a170c] px-2.5 py-0.5 text-[11px] font-black text-[#ffe6a3]">
+                  牌堆 {view.drawPileCount}
+                </div>
+              </div>
+            </div>
+
+            {/* Active Played Cards Showcase (Enlarged + Conversion Explainer Tags!) */}
+            <div className="flex min-h-[146px] sm:min-h-[210px] min-w-[220px] sm:min-w-[380px] items-center justify-center rounded-3xl border border-[#f5cc68]/25 bg-[#1e1008]/45 px-5 py-2.5 backdrop-blur-xs">
+              {view.recentPlayed.length === 0 ? (
+                <div className="text-center text-xs text-[#d6b47e]/80">
+                  <div className="font-storybook text-lg text-[#f3cf87]/85">阿狸梦之城牌桌</div>
+                  <div className="mt-0.5 text-xs">
+                    摸牌堆 {view.drawPileCount} 张 · 弃牌堆 {view.discardPileCount} 张
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-center -space-x-5 sm:-space-x-3">
+                  <AnimatePresence>
+                    {view.recentPlayed.slice(-4).map((item, idx) => (
+                      <motion.div
+                        key={item.id}
+                        initial={{ opacity: 0, y: 55, scale: 0.75, rotate: -10 }}
+                        animate={{ opacity: 1, y: 0, scale: 1, rotate: (idx - 1.5) * 3 }}
+                        exit={{ opacity: 0, scale: 0.7 }}
+                        transition={{ type: 'spring', stiffness: 250, damping: 20 }}
+                        className="relative flex flex-col items-center"
+                      >
+                        <Card3D
+                          frontImage={item.card.frontImage}
+                          gameCard={item.card}
+                          haopaiAsWanjian={view.settings.haopaiAsWanjian}
+                          size="sm"
+                          badgeText={item.label}
+                          onZoom={() =>
+                            setZoomItem({
+                              title: `${item.card.name}（${item.card.suitSymbol}${item.card.rank}）`,
+                              subtitle: `${item.actorName}${item.targetName ? ` → ${item.targetName}` : ''}${item.label ? ` · ${item.label}` : ''}`,
+                              image: getEffectiveCardImage(item.card, view.settings.haopaiAsWanjian),
+                              desc: getEffectiveCardDescription(item.card, view.settings.haopaiAsWanjian),
+                              gameCard: item.card,
+                            })
+                          }
+                        />
+                        <span className="mt-1 rounded-full bg-black/80 px-2 py-0.5 text-[10px] font-bold text-[#ffe6a3] whitespace-nowrap">
+                          {item.actorName}
+                          {item.targetName && item.targetName !== item.actorName
+                            ? ` → ${item.targetName}`
+                            : ''}
+                        </span>
+                      </motion.div>
+                    ))}
+                  </AnimatePresence>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* LIVE PLAY-BY-PLAY NARRATOR & CONVERSION EXPLAINER */}
+          <div className="w-full max-w-2xl rounded-2xl border border-[#f5cc68]/35 bg-[#231209]/82 px-3.5 py-2 shadow-lg backdrop-blur-sm">
+            <div className="flex items-start gap-2">
+              <div className="mt-0.5 flex shrink-0 items-center gap-1 rounded-full bg-[#cc3628]/85 px-2 py-0.5 text-[10px] font-black text-white">
+                <Mic className="h-3 w-3" />
+                旁白解说
+              </div>
+              <div className="min-w-0 flex-1 space-y-0.5 text-xs">
+                {liveNarrations.map((evt, idx) => {
+                  const isNewest = idx === liveNarrations.length - 1;
+                  return (
+                    <motion.div
+                      key={evt.id}
+                      initial={isNewest ? { opacity: 0, y: 6 } : false}
+                      animate={{ opacity: isNewest ? 1 : 0.62, y: 0 }}
+                      className={`truncate ${
+                        isNewest ? 'font-bold text-[#fff3cc]' : 'text-[11px] text-[#d6b785]'
+                      }`}
+                      title={evt.text}
+                    >
+                      {evt.text}
+                    </motion.div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Last Judge / Peek / Waiting / Optional Hint Pills */}
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {view.lastJudgeDisplay && Date.now() - view.lastJudgeDisplay.timestamp < 5500 && (
+              <div className="flex items-center gap-1.5 rounded-full border border-[#f5cc68] bg-[#2a170c]/90 px-3 py-0.5 text-xs font-bold text-[#ffe7a8]">
+                <Zap className="h-3.5 w-3.5 text-[#f7cf60]" />
+                {view.lastJudgeDisplay.playerName}「{view.lastJudgeDisplay.reason}」判定：
+                {view.lastJudgeDisplay.card.suitSymbol}
+                {view.lastJudgeDisplay.card.rank} {view.lastJudgeDisplay.card.name}
+              </div>
+            )}
+
+            {view.peekedCards && view.peekedCards.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 rounded-full border border-sky-300/60 bg-sky-950/90 px-3 py-0.5 text-xs">
+                <Eye className="h-3.5 w-3.5 text-sky-300" />
+                {view.peekedCards.map((pk, idx) => (
+                  <span key={idx} className="font-bold text-sky-100">
+                    {pk.targetName}: 【{pk.card.name} {pk.card.suitSymbol}
+                    {pk.card.rank}】
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {view.waitingMessage && !view.prompt && (
+              <div className="animate-pulse rounded-full border border-[#f5cc68]/50 bg-[#3a2212]/90 px-3.5 py-0.5 text-xs font-bold text-[#ffe59e]">
+                ⏳ {view.waitingMessage}
+              </div>
+            )}
+
+            {showPlayHints && hints.tip && (
+              <div className="flex items-center gap-1.5 rounded-full border border-[#f7cf60] bg-[#4a2b10]/92 px-3 py-0.5 text-xs font-semibold text-[#fff1c2]">
+                <Lightbulb className="h-3.5 w-3.5 shrink-0 text-[#f7cf60]" />
+                <span>{hints.tip}</span>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* 3. BOTTOM PLAYER DASHBOARD & CLIP-FREE ENLARGED FANNED HAND */}
+        {me && (
+          <section className="z-20 shrink-0 rounded-t-3xl border-t-2 border-[#e5b357]/60 bg-gradient-to-b from-[#331c10]/95 to-[#1f1008]/98 px-2.5 pb-2 pt-2 shadow-[0_-10px_30px_rgba(0,0,0,0.55)] sm:px-4">
+            {/* Inline Action / Prompt Control Strip */}
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+              {inlinePrompt ? (
+                <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-[#f5cc68] bg-[#522414] px-3 py-2">
+                  <span className="text-xs sm:text-sm font-black text-[#fff0c2]">
+                    ⚡ {inlinePrompt.message}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={
+                        selectedCardIds.length === 0 ||
+                        (inlinePrompt.type === 'choose_discard' &&
+                          selectedCardIds.length < (inlinePrompt.requiredCount ?? 1)) ||
+                        (inlinePrompt.type === 'choose_feixiang_redirect' &&
+                          selectedTargetIds.length < 1)
+                      }
+                      onClick={() => {
+                        onPlaySound('cardPlay');
+                        onRespondPrompt({
+                          promptId: inlinePrompt.id,
+                          accept: true,
+                          cardIds: selectedCardIds,
+                          targetIds: selectedTargetIds,
+                        });
+                      }}
+                      className="ali-btn-primary flex items-center gap-1 rounded-xl px-4 py-1.5 text-xs font-black"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      确认打出（{selectedCardIds.length}）
+                    </button>
+                    {inlinePrompt.optional && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onPlaySound('click');
+                          onRespondPrompt({ promptId: inlinePrompt.id, accept: false });
+                        }}
+                        className="flex items-center gap-1 rounded-xl border border-[#f5cc68]/60 bg-[#2d170c] px-3.5 py-1.5 text-xs font-bold text-[#f3d49b] hover:bg-[#462514]"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        放弃响应
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : isMyPlayPhase ? (
+                <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                  {/* Character Active Skills Strip */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {activeSkillButtons.map((btn) => {
+                      const active = btn.mode !== null && specialMode === btn.mode;
+                      return (
+                        <button
+                          key={btn.label}
+                          type="button"
+                          title={btn.desc}
+                          onClick={() => {
+                            onPlaySound('skill');
+                            if (btn.instant) {
+                              btn.instant();
+                            } else {
+                              setSelectedCardIds([]);
+                              setSelectedTargetIds([]);
+                              setSpecialMode(active ? null : btn.mode);
+                            }
+                          }}
+                          className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-black transition ${
+                            active
+                              ? 'border-[#ffe17d] bg-[#cc3628] text-white shadow'
+                              : 'border-[#f5cc68]/60 bg-[#4b2916] text-[#ffe5a3] hover:bg-[#66381d]'
+                          }`}
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                          {btn.label}
+                        </button>
+                      );
+                    })}
+                    {specialMode && (
+                      <span className="text-xs font-bold text-[#ffd873]">
+                        👉 {activeSkillButtons.find((b) => b.mode === specialMode)?.desc}
+                      </span>
+                    )}
+                    {!specialMode && primarySelectedCard && targetConfig.needed > 0 && (
+                      <span className="text-xs font-bold text-[#ffd873]">
+                        👉 请点击上方高亮的对手选择目标（已选 {selectedTargetIds.length}/{targetConfig.needed}）
+                      </span>
+                    )}
+                    {!specialMode &&
+                      primarySelectedCard &&
+                      primarySelectedCard.designId === 'basic_sha' &&
+                      targetConfig.validIds.size === 0 && (
+                        <span className="text-xs font-bold text-rose-300">
+                          ⚠️ 当前攻击范围（{getAttackRange(me)}）内没有可攻击目标，可先装备武器或-1道具！
+                        </span>
+                      )}
+                  </div>
+
+                  {/* Play Confirm & End Turn Buttons */}
+                  <div className="ml-auto flex items-center gap-2">
+                    {(selectedCardIds.length > 0 || specialMode) && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={!canConfirmPlay}
+                          onClick={handleConfirmPlay}
+                          className="ali-btn-primary flex items-center gap-1 rounded-xl px-4 py-1.5 text-xs sm:text-sm font-black"
+                        >
+                          <Check className="h-4 w-4" />
+                          确认出牌
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onPlaySound('click');
+                            setSelectedCardIds([]);
+                            setSelectedTargetIds([]);
+                            setSpecialMode(null);
+                          }}
+                          className="rounded-xl border border-[#c99542]/60 bg-[#2a170c] px-2.5 py-1.5 text-xs font-bold text-[#e7ca96]"
+                        >
+                          取消
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPlaySound('click');
+                        onEndPlayPhase();
+                      }}
+                      className="ali-btn-gold rounded-xl px-4 py-1.5 text-xs sm:text-sm font-black"
+                    >
+                      结束出牌
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex w-full items-center justify-between text-xs text-[#e5c998]">
+                  <span>
+                    {me.alive
+                      ? `当前为 ${currentActor?.name ?? ''} 的回合（${PHASE_LABELS[view.phase] ?? ''}）`
+                      : '你已阵亡，正在观战中...'}
+                  </span>
+                  <span className="text-[11px] text-[#c8a774]">
+                    攻击范围 {getAttackRange(me)} · 手牌 {myHand.length} 张
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Bottom Main Row: Self Info + Generous-Headroom Fanned Hand */}
+            <div className="flex flex-col gap-2 md:flex-row md:items-end">
+              {/* Self Character + Role + Physical HP Card + Equipment */}
+              <div className="flex shrink-0 items-center gap-2.5 rounded-2xl border border-[#d79c3a]/50 bg-[#26140b]/88 p-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (me.character) {
+                      onPlaySound('click');
+                      setZoomItem({
+                        title: `${me.character.name}（我的武将）`,
+                        subtitle: `体力 ${me.hp}/${me.maxHp} · 身份：${myRole?.name ?? ''}`,
+                        image: me.character.frontImage,
+                        desc: me.character.skillDescription,
+                      });
+                    }
+                  }}
+                  className="relative h-24 w-[68px] sm:h-28 sm:w-20 shrink-0 overflow-hidden rounded-xl border-2 border-[#f5cc68] shadow-md transition hover:scale-105"
+                >
+                  <img
+                    src={me.character ? me.character.frontImage : CARD_BACKS.character}
+                    alt={me.character?.name ?? '武将'}
+                    className="h-full w-full object-cover"
+                  />
+                  {myRole && (
+                    <span className="absolute bottom-0 inset-x-0 bg-[#cc3628]/92 py-0.5 text-center text-[11px] font-black text-white">
+                      {myRole.name}
+                    </span>
+                  )}
+                </button>
+
+                <HpCardStack hp={me.hp} maxHp={me.maxHp} />
+
+                <div className="flex flex-col gap-1 min-w-[96px] max-w-[155px]">
+                  <div className="font-storybook text-base sm:text-lg text-[#ffe5a0] truncate">
+                    {me.character?.name ?? me.name}
+                  </div>
+                  <div className="text-[10px] text-[#c8a774]">攻击范围 {getAttackRange(me)}</div>
+                  <div className="flex flex-wrap gap-1">
+                    {me.equipment.weapon && (
+                      <span className="inline-flex items-center gap-0.5 rounded bg-rose-950 border border-rose-500/50 px-1.5 py-0.5 text-[10px] font-bold text-rose-200">
+                        <Swords className="h-2.5 w-2.5" />
+                        {me.equipment.weapon.name}({me.equipment.weapon.attackRange ?? 1})
+                      </span>
+                    )}
+                    {me.equipment.armor && (
+                      <span className="inline-flex items-center gap-0.5 rounded bg-sky-950 border border-sky-400/50 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
+                        <Shield className="h-2.5 w-2.5" />
+                        {me.equipment.armor.name}
+                      </span>
+                    )}
+                    {me.equipment.horse_plus && (
+                      <span className="rounded bg-emerald-950 border border-emerald-400/50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
+                        +1 {me.equipment.horse_plus.name}
+                      </span>
+                    )}
+                    {me.equipment.horse_minus && (
+                      <span className="rounded bg-amber-950 border border-amber-400/50 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                        -1 {me.equipment.horse_minus.name}
+                      </span>
+                    )}
+                    {me.judgeZone.map((j, i) => (
+                      <span
+                        key={i}
+                        className="rounded bg-purple-950 border border-purple-400/60 px-1.5 py-0.5 text-[10px] font-bold text-purple-200"
+                      >
+                        ⚡{j.asType === 'skill_nvshen' ? '女神' : '时光旅行'}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Fanned Hand Cards with ZERO Top Clipping (generous pt-10 headroom!) */}
+              <div className="ali-scroll flex flex-1 items-end overflow-x-auto pb-1.5 pt-10 -mt-5 px-3">
+                <div className="mx-auto flex items-end -space-x-5 sm:-space-x-6 md:-space-x-7">
+                  {myHand.map((card, idx) => {
+                    const isSel = selectedCardIds.includes(card.id);
+                    const isHinted = showPlayHints && hints.playableCardIds.includes(card.id);
+                    const meta = getHandCardMeta(card);
+                    const mid = (myHand.length - 1) / 2;
+                    const fanAngle = Math.max(-9, Math.min(9, (idx - mid) * 2.0));
+                    const fanOffsetY = Math.abs(idx - mid) * 2.0;
+                    return (
+                      <motion.div
+                        key={card.id}
+                        layout
+                        initial={{ opacity: 0, y: 36, scale: 0.88 }}
+                        animate={{
+                          opacity: 1,
+                          y: isSel ? -20 : fanOffsetY,
+                          rotate: isSel ? 0 : fanAngle,
+                          scale: 1,
+                          zIndex: isSel ? 30 : idx + 1,
+                        }}
+                        whileHover={
+                          meta.disabled ? undefined : { y: -24, rotate: 0, scale: 1.06, zIndex: 40 }
+                        }
+                        transition={{ type: 'spring', stiffness: 280, damping: 22 }}
+                        className="shrink-0"
+                      >
+                        <Card3D
+                          frontImage={card.frontImage}
+                          gameCard={card}
+                          haopaiAsWanjian={view.settings.haopaiAsWanjian}
+                          size="md"
+                          selected={isSel}
+                          highlighted={isHinted}
+                          disabled={meta.disabled}
+                          badgeText={meta.badge}
+                          onHoverSound={() => onPlaySound('cardHover')}
+                          onClick={() => toggleCardSelection(card.id)}
+                          onZoom={() => {
+                            onPlaySound('click');
+                            setZoomItem({
+                              title: `${card.name}（${card.suitSymbol}${card.rank}${card.isEx ? ' EX' : ''}）`,
+                              subtitle:
+                                card.type === 'basic'
+                                  ? '基本牌'
+                                  : card.type === 'equipment'
+                                  ? '装备牌'
+                                  : '技能牌',
+                              image: getEffectiveCardImage(card, view.settings.haopaiAsWanjian),
+                              desc: getEffectiveCardDescription(card, view.settings.haopaiAsWanjian),
+                              gameCard: card,
+                            });
+                          }}
+                        />
+                      </motion.div>
+                    );
+                  })}
+                  {myHand.length === 0 && (
+                    <div className="py-10 text-xs font-semibold text-[#b8976a]">当前手牌为空</div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+      </main>
+
+      {/* ==================== SLIDE-OVER BATTLE LOG DRAWER (WITH 1-CLICK COPY) ==================== */}
+      <AnimatePresence>
+        {showLogDrawer && (
+          <motion.aside
+            initial={{ x: 320, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={{ x: 320, opacity: 0 }}
+            className="fixed right-2 top-14 bottom-4 z-40 flex w-80 sm:w-96 flex-col rounded-2xl border-2 border-[#d79c3a] bg-[#2a170d]/95 p-3 shadow-2xl backdrop-blur-md"
+          >
+            <div className="mb-2 flex items-center justify-between border-b border-[#d79c3a]/40 pb-2">
+              <span className="font-storybook text-base text-[#f7cf73]">📜 对局完整战报</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={copyMatchLogs}
+                  className="flex items-center gap-1 rounded-lg border border-[#f5cc68]/50 bg-[#462614] px-2 py-1 text-[11px] font-bold text-[#ffe6a3] hover:bg-[#5c321b]"
+                >
+                  {copiedLogs ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                  {copiedLogs ? '已复制' : '复制日志'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowLogDrawer(false)}
+                  className="rounded p-1 text-[#e8c68b] hover:bg-white/10"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="ali-scroll flex-1 space-y-1.5 overflow-y-auto pr-1 text-xs">
+              {[...view.logs].reverse().map((log) => (
+                <div
+                  key={log.id}
+                  className="rounded-lg bg-[#3a2214]/85 px-2.5 py-1.5 leading-relaxed text-[#f7e5c2]"
+                >
+                  {log.text}
+                </div>
+              ))}
+            </div>
+          </motion.aside>
+        )}
+      </AnimatePresence>
+
+      {/* ==================== CARD DETAIL ZOOM MODAL ==================== */}
+      <AnimatePresence>
+        {zoomItem && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+            onClick={() => setZoomItem(null)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.88 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.88 }}
+              onClick={(e) => e.stopPropagation()}
+              className="ali-parchment flex w-full max-w-sm flex-col items-center rounded-3xl p-5 text-center"
+            >
+              <Card3D
+                frontImage={zoomItem.image}
+                gameCard={zoomItem.gameCard}
+                haopaiAsWanjian={view.settings.haopaiAsWanjian}
+                size="xl"
+              />
+              <h3 className="font-storybook mt-3 text-2xl text-[#4a2612]">{zoomItem.title}</h3>
+              {zoomItem.subtitle && (
+                <div className="mt-0.5 text-xs font-bold text-[#a44528]">{zoomItem.subtitle}</div>
+              )}
+              <p className="mt-2 rounded-xl bg-[#fffaf0] p-3 text-left text-xs leading-relaxed text-[#4a301a]">
+                {zoomItem.desc}
+              </p>
+              <button
+                type="button"
+                onClick={() => setZoomItem(null)}
+                className="ali-btn-gold mt-4 rounded-xl px-6 py-1.5 text-xs font-black"
+              >
+                关闭预览
+              </button>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* ==================== CHARACTER SELECTION MODAL ==================== */}
+      {(view.phase === 'setup_char_ali' || view.phase === 'setup_char_others') && (
+        <CharacterSelectModal
+          view={view}
+          onPick={onPickCharacter}
+          onFlipSound={() => onPlaySound('cardFlip')}
+        />
+      )}
+
+      {/* ==================== NON-HAND INTERACTIVE PROMPT OVERLAY ==================== */}
+      {view.prompt && (
+        <ActionOverlay
+          view={view}
+          prompt={view.prompt}
+          onRespond={onRespondPrompt}
+          onSound={() => onPlaySound('cardPlay')}
+        />
+      )}
+
+      {/* ==================== VICTORY / GAME OVER MODAL ==================== */}
+      {view.phase === 'game_over' && view.winner && (
+        <VictoryModal
+          view={view}
+          isHost={isHost}
+          onPlayAgain={onPlayAgain}
+          onBackToRoom={onBackToRoom}
+          onLeave={onLeave}
+        />
+      )}
+    </div>
+  );
+}
