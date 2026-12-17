@@ -1009,6 +1009,12 @@ export class GameEngine {
             return false;
           }
         }
+        if (this.pendingPrompt.type === 'choose_weapon_effect' && this.pendingPrompt.weaponName === '金斧头') {
+          const unique = [...new Set(response.cardIds ?? [])].filter(
+            (id) => id !== p.equipment.weapon?.id && Boolean(this.findCardOnPlayer(p, id))
+          );
+          if (unique.length < 2) return false;
+        }
       }
     }
 
@@ -2046,7 +2052,7 @@ export class GameEngine {
         targetPlayerId: mod.playerId,
         judgeCard,
         judgeReason: `${target.name} 的 ${reason}`,
-        message: `发动【${mod.character?.name}】打出一张牌替换判定牌 ${judgeCard.suitSymbol}${judgeCard.rank}？`,
+        message: `发动【${mod.character?.name}】打出 1 张${mod.character?.id === 'char_jiwang' ? '手牌或装备' : '手牌'}替换判定牌 ${judgeCard.suitSymbol}${judgeCard.rank}（${reason}）？`,
         optional: true,
       });
       if (res.accept && res.cardIds?.[0]) {
@@ -2381,6 +2387,8 @@ export class GameEngine {
       const t1 = this.getPlayer(action.targetIds?.[0] ?? '');
       const t2 = this.getPlayer(action.targetIds?.[1] ?? '');
       if (!drop || !t1 || !t2 || !t1.alive || !t2.alive || t1.playerId === t2.playerId) return;
+      // 预言之龙 空城：无手牌时不能成为[礼拜日]的目标
+      if (t2.character?.id === 'char_yuyanzhilong' && t2.hand.length === 0) return;
 
       const zone = this.removeCardFromPlayer(actor, drop.id);
       this.discardCards([drop]);
@@ -2848,10 +2856,11 @@ export class GameEngine {
 
   // ==================== FOG-OF-WAR SANITIZED VIEW ====================
 
-  public getViewFor(viewerId: string): GameView {
+  public getViewFor(viewerId: string, spectatorCount = 0): GameView {
     const now = Date.now();
     const rawPeeks = this.peekMap.get(viewerId)?.filter((p) => p.expiresAt > now) ?? [];
     if (rawPeeks.length === 0) this.peekMap.delete(viewerId);
+    const isSpectator = !this.players.some((p) => p.playerId === viewerId);
 
     const playersView: PlayerPublicView[] = this.players.map((p) => {
       const isSelf = p.playerId === viewerId;
@@ -2899,6 +2908,8 @@ export class GameEngine {
       roundNumber: this.roundNumber,
       currentTurnPlayerId: this.players[this.currentTurnIndex]?.playerId ?? '',
       viewerId,
+      isSpectator,
+      spectatorCount,
       drawPileCount: this.drawPile.length,
       discardPileCount: this.discardPile.length,
       topDiscardCard: this.discardPile[this.discardPile.length - 1] ?? null,

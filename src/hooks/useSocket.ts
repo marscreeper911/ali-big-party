@@ -170,13 +170,13 @@ export function useGameSocket() {
   );
 
   const joinRoom = useCallback(
-    (roomCode: string, playerName: string): Promise<boolean> => {
+    (roomCode: string, playerName: string, asSpectator = false): Promise<boolean> => {
       return new Promise((resolve) => {
         setErrorMsg(null);
         const code = roomCode.trim().toUpperCase();
         socketRef.current?.emit(
           'room:join',
-          { roomCode: code, playerId, playerName },
+          { roomCode: code, playerId, playerName, asSpectator },
           (res: { ok: boolean; room?: RoomInfo; error?: string }) => {
             if (res?.ok && res.room) {
               persistActiveRoom(res.room.roomCode, playerName);
@@ -191,6 +191,14 @@ export function useGameSocket() {
       });
     },
     [playerId, persistActiveRoom]
+  );
+
+  const switchSpectator = useCallback(
+    (toSpectator: boolean) => {
+      if (!room) return;
+      socketRef.current?.emit('room:switch_spectator', { roomCode: room.roomCode, toSpectator });
+    },
+    [room]
   );
 
   const leaveRoom = useCallback(() => {
@@ -314,6 +322,7 @@ export function useGameSocket() {
     setErrorMsg,
     createRoom,
     joinRoom,
+    switchSpectator,
     leaveRoom,
     toggleAiTakeover,
     updateSettings,

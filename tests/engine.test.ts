@@ -84,18 +84,46 @@ async function main() {
 
   // Room 1: 2 humans start game -> human_1 leaves -> AI takes over -> human_1 rejoins -> AI takeover cancelled!
   rm.joinRoom(r1.roomCode, 'human_2', '玩家B');
+  // Test spectator toggle in waiting room before game starts
+  rm.joinRoom(r1.roomCode, 'spec_1', '观战好友', true);
+  assert.equal(r1.spectators.length, 1, 'Explicit spectator join must enter spectator lounge');
   rm.startGame(r1.roomCode, 'human_1');
+  // Latecomer joining active game enters spectator seat automatically
+  rm.joinRoom(r1.roomCode, 'spec_2', '中途围观');
+  assert.equal(r1.spectators.length, 2, 'Latecomer joining an active match must enter spectator seat');
+  const specView = r1.engine!.getViewFor('spec_1', r1.spectators.length);
+  assert.equal(specView.isSpectator, true, 'Spectator view must flag isSpectator=true');
+  assert.equal(specView.spectatorCount, 2, 'Spectator view must expose spectatorCount');
+  assert.ok(
+    specView.players.every((p) => p.hand === undefined),
+    'Spectator view must NOT leak private player hand cards'
+  );
+  // Leaving spectator cleans up cleanly without affecting players
+  rm.leaveActiveGame(r1.roomCode, 'spec_2');
+  assert.equal(r1.spectators.length, 1, 'Leaving spectator must be removed cleanly');
+
   rm.leaveActiveGame(r1.roomCode, 'human_1');
   assert.equal(r1.engine?.getPlayer('human_1')?.aiTakeover, true, 'Leaving player in multi-human room must enter AI takeover');
   rm.joinRoom(r1.roomCode, 'human_1', '玩家A');
   assert.equal(r1.engine?.getPlayer('human_1')?.aiTakeover, false, 'Returning player must automatically cancel AI takeover');
+
+  // Test waiting-room seat <-> spectator switching
+  const r3 = rm.createRoom('host_3', '房主C', { maxPlayers: 4 }, false);
+  rm.joinRoom(r3.roomCode, 'guest_3', '好友D', false);
+  assert.equal(r3.seats.length, 2);
+  rm.switchRoleSeat(r3.roomCode, 'guest_3', true);
+  assert.equal(r3.seats.length, 1);
+  assert.equal(r3.spectators.length, 1);
+  rm.switchRoleSeat(r3.roomCode, 'guest_3', false);
+  assert.equal(r3.seats.length, 2);
+  assert.equal(r3.spectators.length, 0);
 
   // Room 2: solo human vs 3 AIs leaves -> abandoned room destroyed cleanly!
   rm.startGame(r2.roomCode, 'human_solo');
   rm.leaveActiveGame(r2.roomCode, 'human_solo');
   assert.equal(rm.getRoom(r2.roomCode), undefined, 'Solo room must clean up when last human leaves');
   r1.engine?.destroy();
-  console.log('  ✅ 多房间并发 + 退出AI接管 + 回归自动取消托管 + 单人退出清理 校验通过！');
+  console.log('  ✅ 多房间并发 + 观战席位防窥视 + 退出AI接管 + 回归自动取消托管 + 单人退出清理 校验通过！');
 
   console.log('🎉 全部权威状态机与牌库守恒测试 100% 通过！');
 }

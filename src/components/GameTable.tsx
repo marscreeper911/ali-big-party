@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  BookMarked,
   BookOpen,
   Bot,
   Check,
@@ -56,6 +57,7 @@ interface GameTableProps {
   onVolumeChange: (v: number) => void;
   onPlaySound: (name: SoundEffectName) => void;
   onOpenRulebook: () => void;
+  onOpenCodex: () => void;
   onOpenSettings: () => void;
   onPickCharacter: (charId: string) => void;
   onPlayCard: (action: PlayCardAction) => void;
@@ -105,6 +107,7 @@ export function GameTable({
   onVolumeChange,
   onPlaySound,
   onOpenRulebook,
+  onOpenCodex,
   onOpenSettings,
   onPickCharacter,
   onPlayCard,
@@ -129,6 +132,7 @@ export function GameTable({
     gameCard?: GameCardInstance;
   } | null>(null);
   const [showLogDrawer, setShowLogDrawer] = useState(false);
+  const [skillBanner, setSkillBanner] = useState<{ id: string; text: string } | null>(null);
 
   const me = view.players.find((p) => p.playerId === view.viewerId);
   const opponents = useMemo(() => {
@@ -168,6 +172,7 @@ export function GameTable({
         break;
       case 'skill':
         onPlaySound('skill');
+        setSkillBanner({ id: latest.id, text: latest.text });
         break;
       case 'judge':
       case 'reveal':
@@ -206,6 +211,38 @@ export function GameTable({
     setSelectedTargetIds([]);
     setSpecialMode(null);
   }, [view.phase, view.currentTurnPlayerId, view.prompt?.id]);
+
+  // Auto-hide skill trigger toast banner
+  useEffect(() => {
+    if (!skillBanner) return;
+    const t = setTimeout(() => setSkillBanner(null), 2600);
+    return () => clearTimeout(t);
+  }, [skillBanner]);
+
+  const inspectGameCard = (card: GameCardInstance, ownerLabel?: string) => {
+    onPlaySound('click');
+    const typeLabel =
+      card.type === 'basic'
+        ? '基本牌'
+        : card.type === 'equipment'
+        ? card.subType === 'weapon'
+          ? `武器牌 · 攻击范围 ${card.attackRange ?? 1}`
+          : card.subType === 'armor'
+          ? '防具牌'
+          : card.subType === 'horse_plus'
+          ? '+1 距离道具'
+          : '-1 距离道具'
+        : card.subType === 'delayed_skill'
+        ? '延时技能牌'
+        : '即时技能牌';
+    setZoomItem({
+      title: `${card.name}（${card.suitSymbol}${card.rank}${card.isEx ? ' EX' : ''}）`,
+      subtitle: ownerLabel ? `${ownerLabel} · ${typeLabel}` : typeLabel,
+      image: getEffectiveCardImage(card, view.settings.haopaiAsWanjian),
+      desc: getEffectiveCardDescription(card, view.settings.haopaiAsWanjian),
+      gameCard: card,
+    });
+  };
 
   // Optional play hints ONLY when explicitly turned ON (DEFAULT OFF!)
   const hints = useMemo(() => {
@@ -336,9 +373,13 @@ export function GameTable({
       };
     }
     if (specialMode === 'convert_motianlun' || specialMode === 'convert_sha') {
+      const isLast =
+        specialMode === 'convert_sha' &&
+        me.equipment.weapon?.designId === 'equip_lansefengche' &&
+        myHand.length === 1;
       return {
         needed: 1,
-        max: 1,
+        max: isLast ? 3 : 1,
         validIds: new Set(
           aliveOthers
             .filter(
@@ -485,6 +526,46 @@ export function GameTable({
     return { needed: 0, max: 0, validIds: new Set<string>() };
   }, [me, inlinePrompt, isMyPlayPhase, specialMode, primarySelectedCard, view.players, myHand.length, selectedTargetIds]);
 
+  const myEquipCount = me ? Object.values(me.equipment).filter(Boolean).length : 0;
+
+  const canSelectOwnEquip = (card: GameCardInstance): boolean => {
+    if (!me || !me.alive) return false;
+    const cid = me.character?.id;
+    if (inlinePrompt) {
+      if (inlinePrompt.type === 'choose_weapon_effect' && inlinePrompt.weaponName === '金斧头') {
+        return me.equipment.weapon?.id !== card.id;
+      }
+      if (inlinePrompt.type === 'choose_judge_modify' && cid === 'char_jiwang') {
+        return true;
+      }
+      if (inlinePrompt.type === 'choose_feixiang_redirect') {
+        return true;
+      }
+      return false;
+    }
+    if (!isMyPlayPhase) return false;
+    if (specialMode === 'skill_yaowang' || specialMode === 'skill_woxiangxin') return true;
+    if (specialMode === 'convert_sha' && (cid === 'char_shuguang' || cid === 'char_xuanzhuanmuma')) {
+      return card.color === 'red';
+    }
+    if (specialMode === 'convert_shengdan' && cid === 'char_yangwang') {
+      return card.color === 'black';
+    }
+    if (specialMode === 'convert_nvshen' && cid === 'char_feixiang') {
+      return card.suit === 'diamond';
+    }
+    return false;
+  };
+
+  const handleOwnEquipClick = (card: GameCardInstance, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    if (canSelectOwnEquip(card)) {
+      toggleCardSelection(card.id);
+    } else {
+      inspectGameCard(card, '我的装备区');
+    }
+  };
+
   const maxCardSelect = useMemo(() => {
     if (inlinePrompt) {
       if (inlinePrompt.type === 'choose_discard') return inlinePrompt.requiredCount ?? 1;
@@ -500,11 +581,14 @@ export function GameTable({
     if (specialMode === 'skill_yiwang' || specialMode === 'skill_mojing' || specialMode === 'convert_motianlun') {
       return 2;
     }
-    if (specialMode === 'skill_fangxiang' || specialMode === 'skill_riguang' || specialMode === 'skill_yaowang') {
+    if (specialMode === 'skill_yaowang') {
+      return myHand.length + myEquipCount || 1;
+    }
+    if (specialMode === 'skill_fangxiang' || specialMode === 'skill_riguang') {
       return myHand.length || 1;
     }
     return 1;
-  }, [inlinePrompt, specialMode, me?.equipment.weapon?.designId, myHand.length]);
+  }, [inlinePrompt, specialMode, me?.equipment.weapon?.designId, myHand.length, myEquipCount]);
 
   const toggleCardSelection = (cardId: string) => {
     onPlaySound('click');
@@ -678,18 +762,24 @@ export function GameTable({
   return (
     <div className="ali-table-bg relative flex h-dvh w-full flex-col overflow-hidden text-[#fff5df]">
       {/* ==================== TOP HEADER BAR ==================== */}
-      <header className="z-20 flex shrink-0 items-center justify-between gap-2 border-b border-[#e5b357]/30 bg-[#23130a]/85 px-2.5 py-2 sm:px-4 backdrop-blur-md">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="font-storybook hidden sm:inline text-lg text-[#f7cf73]">阿狸大聚会</span>
-          <span className="rounded-lg border border-[#f5cc68]/50 bg-[#3d2314] px-2 py-0.5 text-[11px] font-black text-[#fce19c]">
+      <header className="z-20 flex shrink-0 items-center justify-between gap-1.5 sm:gap-2 border-b border-[#e5b357]/30 bg-[#23130a]/85 px-2 py-1.5 sm:px-4 sm:py-2 backdrop-blur-md">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <span className="font-storybook hidden md:inline text-lg text-[#f7cf73]">阿狸大聚会</span>
+          <span className="hidden sm:inline rounded-lg border border-[#f5cc68]/50 bg-[#3d2314] px-2 py-0.5 text-[11px] font-black text-[#fce19c]">
             房间 {view.roomCode}
           </span>
-          <span className="truncate rounded-lg bg-[#cc3628]/90 px-2.5 py-0.5 text-[11px] sm:text-xs font-bold text-white shadow">
-            第 {view.roundNumber} 轮 · {currentActor?.name ?? ''} · {PHASE_LABELS[view.phase] ?? view.phase}
+          <span className="truncate rounded-lg bg-[#cc3628]/90 px-2 sm:px-2.5 py-0.5 text-[10px] sm:text-xs font-bold text-white shadow">
+            第{view.roundNumber}轮·{currentActor?.name ?? ''}·{PHASE_LABELS[view.phase] ?? view.phase}
           </span>
+          {(view.spectatorCount ?? 0) > 0 && (
+            <span className="hidden md:inline-flex items-center gap-1 rounded-lg border border-sky-400/50 bg-sky-950/75 px-2 py-0.5 text-[11px] font-bold text-sky-200">
+              <Eye className="h-3 w-3" />
+              {view.spectatorCount}人观战
+            </span>
+          )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <button
             type="button"
             onClick={() => {
@@ -697,9 +787,9 @@ export function GameTable({
               setShowLogDrawer((v) => !v);
             }}
             title="完整战报日志"
-            className="flex h-9 items-center gap-1 rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 px-2.5 text-xs font-bold text-[#fce8b2] hover:bg-[#52301b]"
+            className="flex h-8 w-8 sm:h-9 sm:w-auto items-center justify-center gap-1 rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 sm:px-2.5 text-xs font-bold text-[#fce8b2] hover:bg-[#52301b]"
           >
-            <ScrollText className="h-4 w-4" />
+            <ScrollText className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             <span className="hidden md:inline">战报</span>
           </button>
 
@@ -710,10 +800,23 @@ export function GameTable({
               onOpenRulebook();
             }}
             title="翻阅官方玩法说明书"
-            className="flex h-9 items-center gap-1 rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 px-2.5 text-xs font-bold text-[#fce8b2] hover:bg-[#52301b]"
+            className="flex h-8 w-8 sm:h-9 sm:w-auto items-center justify-center gap-1 rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 sm:px-2.5 text-xs font-bold text-[#fce8b2] hover:bg-[#52301b]"
           >
-            <BookOpen className="h-4 w-4" />
+            <BookOpen className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             <span className="hidden sm:inline">说明书</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onPlaySound('click');
+              onOpenCodex();
+            }}
+            title="查看 162 张全牌卡片册（可搜索）"
+            className="flex h-8 w-8 sm:h-9 sm:w-auto items-center justify-center gap-1 rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 sm:px-2.5 text-xs font-bold text-[#fce8b2] hover:bg-[#52301b]"
+          >
+            <BookMarked className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            <span className="hidden sm:inline">卡片册</span>
           </button>
 
           <button
@@ -723,25 +826,25 @@ export function GameTable({
               onOpenSettings();
             }}
             title="对局设置（提示 / 托管 / 退出）"
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 text-[#fce8b2] hover:bg-[#52301b]"
+            className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 text-[#fce8b2] hover:bg-[#52301b]"
           >
-            <Settings className="h-4 w-4" />
+            <Settings className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
           </button>
 
           <button
             type="button"
             onClick={() => {
               onPlaySound('click');
-              if (!me?.alive || view.phase === 'game_over') {
+              if (!me || !me.alive || view.phase === 'game_over') {
                 onLeave();
               } else {
                 setConfirmExitOpen(true);
               }
             }}
             title="退出对局返回大厅"
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-rose-400/60 bg-rose-950/80 text-rose-100 hover:bg-rose-900"
+            className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full border border-rose-400/60 bg-rose-950/80 text-rose-100 hover:bg-rose-900"
           >
-            <LogOut className="h-4 w-4" />
+            <LogOut className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
           </button>
 
           <AudioControl
@@ -753,6 +856,25 @@ export function GameTable({
           />
         </div>
       </header>
+
+      {/* ==================== SKILL TRIGGER FLOATING BANNER ==================== */}
+      <AnimatePresence>
+        {skillBanner && (
+          <motion.div
+            key={skillBanner.id}
+            initial={{ opacity: 0, y: -16, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -12, scale: 0.96 }}
+            transition={{ type: 'spring', stiffness: 320, damping: 24 }}
+            className="pointer-events-none fixed left-1/2 top-14 z-30 -translate-x-1/2 px-3 w-full max-w-md sm:max-w-lg"
+          >
+            <div className="flex items-center justify-center gap-2 rounded-2xl border-2 border-[#ffe27a] bg-gradient-to-r from-[#8b1e16]/95 via-[#b83227]/95 to-[#8b1e16]/95 px-4 py-1.5 text-center text-xs sm:text-sm font-black text-[#fff7d6] shadow-[0_8px_24px_rgba(0,0,0,0.5)]">
+              <Sparkles className="h-4 w-4 shrink-0 text-[#ffe27a]" />
+              <span className="truncate">{skillBanner.text}</span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* ==================== MAIN TABLETOP AREA ==================== */}
       {/* ---------- A. DEDICATED MOBILE PORTRAIT LAYOUT (< 768px) ---------- */}
@@ -831,25 +953,65 @@ export function GameTable({
                 {(Object.values(opp.equipment).some(Boolean) || opp.judgeZone.length > 0) && (
                   <div className="mt-1 flex gap-1 overflow-x-auto text-[9px] whitespace-nowrap">
                     {opp.equipment.weapon && (
-                      <span className="rounded bg-rose-950 px-1 text-rose-200">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          inspectGameCard(opp.equipment.weapon!, `${opp.name} 的武器`);
+                        }}
+                        className="rounded border border-rose-500/50 bg-rose-950 px-1 py-0.5 text-rose-100 active:scale-95"
+                      >
                         ⚔{opp.equipment.weapon.name}
-                      </span>
+                      </button>
                     )}
                     {opp.equipment.armor && (
-                      <span className="rounded bg-sky-950 px-1 text-sky-200">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          inspectGameCard(opp.equipment.armor!, `${opp.name} 的防具`);
+                        }}
+                        className="rounded border border-sky-400/50 bg-sky-950 px-1 py-0.5 text-sky-100 active:scale-95"
+                      >
                         🛡{opp.equipment.armor.name}
-                      </span>
+                      </button>
                     )}
                     {opp.equipment.horse_plus && (
-                      <span className="rounded bg-emerald-950 px-1 text-emerald-200">+1</span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          inspectGameCard(opp.equipment.horse_plus!, `${opp.name} 的+1道具`);
+                        }}
+                        className="rounded border border-emerald-400/50 bg-emerald-950 px-1 py-0.5 text-emerald-100 active:scale-95"
+                      >
+                        +1{opp.equipment.horse_plus.name}
+                      </button>
                     )}
                     {opp.equipment.horse_minus && (
-                      <span className="rounded bg-amber-950 px-1 text-amber-200">-1</span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          inspectGameCard(opp.equipment.horse_minus!, `${opp.name} 的-1道具`);
+                        }}
+                        className="rounded border border-amber-400/50 bg-amber-950 px-1 py-0.5 text-amber-100 active:scale-95"
+                      >
+                        -1{opp.equipment.horse_minus.name}
+                      </button>
                     )}
                     {opp.judgeZone.map((j, i) => (
-                      <span key={i} className="rounded bg-purple-950 px-1 text-purple-200">
-                        ⚡{j.asType === 'skill_nvshen' ? '女' : '时'}
-                      </span>
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          inspectGameCard(j.card, `${opp.name} 判定区`);
+                        }}
+                        className="rounded border border-purple-400/60 bg-purple-950 px-1 py-0.5 text-purple-100 active:scale-95"
+                      >
+                        ⚡{j.asType === 'skill_nvshen' ? '女神' : '时光'}
+                      </button>
                     ))}
                   </div>
                 )}
@@ -949,10 +1111,17 @@ export function GameTable({
             {/* Row A: Prompt or Play Action Controls */}
             <div className="mb-1.5 flex items-center justify-between gap-1.5">
               {inlinePrompt ? (
-                <div className="flex w-full flex-col gap-1.5 rounded-xl border border-[#f5cc68] bg-[#522414] px-2.5 py-1.5">
+                <div
+                  className={`flex w-full flex-col gap-1.5 rounded-xl border-2 px-2.5 py-1.5 ${
+                    inlinePrompt.type === 'respond_mofa'
+                      ? 'border-purple-400 bg-[#331747] shadow-[0_0_16px_rgba(168,85,247,0.35)]'
+                      : 'border-[#f5cc68] bg-[#522414]'
+                  }`}
+                >
                   <div className="flex items-center justify-between gap-2">
                     <div className="text-[11px] font-black text-[#fff0c2] leading-snug">
-                      ⚡ {inlinePrompt.message}
+                      {inlinePrompt.type === 'respond_mofa' ? '✨ 魔法抵消询问：' : '⚡ '}
+                      {inlinePrompt.message}
                     </div>
                     <CountdownBar
                       deadlineAt={inlinePrompt.timeoutAt ?? view.actionDeadlineAt}
@@ -967,6 +1136,9 @@ export function GameTable({
                         selectedCardIds.length === 0 ||
                         (inlinePrompt.type === 'choose_discard' &&
                           selectedCardIds.length < (inlinePrompt.requiredCount ?? 1)) ||
+                        (inlinePrompt.type === 'choose_weapon_effect' &&
+                          inlinePrompt.weaponName === '金斧头' &&
+                          selectedCardIds.length < 2) ||
                         (inlinePrompt.type === 'choose_feixiang_redirect' &&
                           selectedTargetIds.length < 1)
                       }
@@ -981,7 +1153,9 @@ export function GameTable({
                       }}
                       className="ali-btn-primary rounded-lg px-3 py-1 text-xs font-black"
                     >
-                      确认打出({selectedCardIds.length})
+                      {inlinePrompt.type === 'respond_mofa'
+                        ? `打出魔法抵消(${selectedCardIds.length})`
+                        : `确认打出(${selectedCardIds.length})`}
                     </button>
                     {inlinePrompt.optional && (
                       <button
@@ -990,16 +1164,20 @@ export function GameTable({
                           onPlaySound('click');
                           onRespondPrompt({ promptId: inlinePrompt.id, accept: false });
                         }}
-                        className="rounded-lg border border-[#f5cc68]/60 bg-[#2d170c] px-2.5 py-1 text-xs font-bold text-[#f3d49b]"
+                        className={
+                          inlinePrompt.type === 'respond_mofa'
+                            ? 'ali-btn-gold rounded-lg px-3 py-1 text-xs font-black'
+                            : 'rounded-lg border border-[#f5cc68]/60 bg-[#2d170c] px-2.5 py-1 text-xs font-bold text-[#f3d49b]'
+                        }
                       >
-                        放弃
+                        {inlinePrompt.type === 'respond_mofa' ? '不抵消（跳过）' : '放弃'}
                       </button>
                     )}
                   </div>
                 </div>
               ) : isMyPlayPhase ? (
                 <div className="flex w-full items-center gap-1.5">
-                  <div className="ali-scroll flex flex-1 items-center gap-1 overflow-x-auto">
+                  <div className="ali-scroll flex flex-1 items-center gap-1.5 overflow-x-auto py-0.5">
                     {activeSkillButtons.map((btn) => {
                       const active = btn.mode !== null && specialMode === btn.mode;
                       return (
@@ -1015,16 +1193,33 @@ export function GameTable({
                               setSpecialMode(active ? null : btn.mode);
                             }
                           }}
-                          className={`shrink-0 rounded-lg border px-2 py-1 text-[11px] font-black ${
+                          className={`shrink-0 rounded-xl border-2 px-2.5 py-1 text-[11px] font-black shadow-md transition ${
                             active
-                              ? 'border-[#ffe17d] bg-[#cc3628] text-white'
-                              : 'border-[#f5cc68]/60 bg-[#4b2916] text-[#ffe5a3]'
+                              ? 'border-[#fff2a6] bg-[#e03828] text-white ring-2 ring-[#ffe17d]/70'
+                              : 'border-[#ffd45c] bg-gradient-to-r from-[#8f2d18] to-[#b5481a] text-[#fff6cf]'
                           }`}
                         >
-                          ✨{btn.label}
+                          ✨发动：{btn.label}
                         </button>
                       );
                     })}
+                    {activeSkillButtons.length === 0 && me.character && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onPlaySound('click');
+                          setZoomItem({
+                            title: `${me.character!.name}（我的武将技）`,
+                            subtitle: `体力 ${me.hp}/${me.maxHp} · 身份：${myRole?.name ?? ''}`,
+                            image: me.character!.frontImage,
+                            desc: me.character!.skillDescription,
+                          });
+                        }}
+                        className="shrink-0 rounded-xl border border-[#f7cf60]/75 bg-[#4a2614] px-2.5 py-1 text-[11px] font-black text-[#ffe7a3]"
+                      >
+                        ⚡被动技：【{me.character.name}】
+                      </button>
+                    )}
                     {!specialMode && primarySelectedCard && targetConfig.needed > 0 && (
                       <span className="shrink-0 text-[11px] font-bold text-[#ffd873]">
                         点上方目标({selectedTargetIds.length}/{targetConfig.needed})
@@ -1150,26 +1345,79 @@ export function GameTable({
                 </div>
                 <div className="ali-scroll mt-0.5 flex gap-1 overflow-x-auto text-[9px] whitespace-nowrap">
                   {me.equipment.weapon && (
-                    <span className="rounded bg-rose-950 px-1.5 text-rose-200">
+                    <button
+                      type="button"
+                      onClick={(e) => handleOwnEquipClick(me.equipment.weapon!, e)}
+                      className={`rounded border px-1.5 py-0.5 font-bold ${
+                        selectedCardIds.includes(me.equipment.weapon.id)
+                          ? 'border-[#ffe17d] bg-[#cc3628] text-white ring-1 ring-[#ffe17d]'
+                          : canSelectOwnEquip(me.equipment.weapon)
+                          ? 'border-[#ffd45c] bg-rose-900 text-rose-100'
+                          : 'border-rose-500/50 bg-rose-950 text-rose-200'
+                      }`}
+                    >
                       ⚔{me.equipment.weapon.name}({me.equipment.weapon.attackRange ?? 1})
-                    </span>
+                    </button>
                   )}
                   {me.equipment.armor && (
-                    <span className="rounded bg-sky-950 px-1.5 text-sky-200">
+                    <button
+                      type="button"
+                      onClick={(e) => handleOwnEquipClick(me.equipment.armor!, e)}
+                      className={`rounded border px-1.5 py-0.5 font-bold ${
+                        selectedCardIds.includes(me.equipment.armor.id)
+                          ? 'border-[#ffe17d] bg-[#cc3628] text-white ring-1 ring-[#ffe17d]'
+                          : canSelectOwnEquip(me.equipment.armor)
+                          ? 'border-[#ffd45c] bg-sky-900 text-sky-100'
+                          : 'border-sky-400/50 bg-sky-950 text-sky-200'
+                      }`}
+                    >
                       🛡{me.equipment.armor.name}
-                    </span>
+                    </button>
                   )}
                   {me.equipment.horse_plus && (
-                    <span className="rounded bg-emerald-950 px-1.5 text-emerald-200">
+                    <button
+                      type="button"
+                      onClick={(e) => handleOwnEquipClick(me.equipment.horse_plus!, e)}
+                      className={`rounded border px-1.5 py-0.5 font-bold ${
+                        selectedCardIds.includes(me.equipment.horse_plus.id)
+                          ? 'border-[#ffe17d] bg-[#cc3628] text-white ring-1 ring-[#ffe17d]'
+                          : canSelectOwnEquip(me.equipment.horse_plus)
+                          ? 'border-[#ffd45c] bg-emerald-900 text-emerald-100'
+                          : 'border-emerald-400/50 bg-emerald-950 text-emerald-200'
+                      }`}
+                    >
                       +1{me.equipment.horse_plus.name}
-                    </span>
+                    </button>
                   )}
                   {me.equipment.horse_minus && (
-                    <span className="rounded bg-amber-950 px-1.5 text-amber-200">
+                    <button
+                      type="button"
+                      onClick={(e) => handleOwnEquipClick(me.equipment.horse_minus!, e)}
+                      className={`rounded border px-1.5 py-0.5 font-bold ${
+                        selectedCardIds.includes(me.equipment.horse_minus.id)
+                          ? 'border-[#ffe17d] bg-[#cc3628] text-white ring-1 ring-[#ffe17d]'
+                          : canSelectOwnEquip(me.equipment.horse_minus)
+                          ? 'border-[#ffd45c] bg-amber-900 text-amber-100'
+                          : 'border-amber-400/50 bg-amber-950 text-amber-200'
+                      }`}
+                    >
                       -1{me.equipment.horse_minus.name}
-                    </span>
+                    </button>
                   )}
-                  {!Object.values(me.equipment).some(Boolean) && (
+                  {me.judgeZone.map((j, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        inspectGameCard(j.card, '我的判定区');
+                      }}
+                      className="rounded border border-purple-400/60 bg-purple-950 px-1.5 py-0.5 font-bold text-purple-200"
+                    >
+                      ⚡{j.asType === 'skill_nvshen' ? '女神' : '时光'}
+                    </button>
+                  ))}
+                  {!Object.values(me.equipment).some(Boolean) && me.judgeZone.length === 0 && (
                     <span className="text-[#9e7d54]">点击查看我的武将技能</span>
                   )}
                 </div>
@@ -1224,12 +1472,38 @@ export function GameTable({
             </div>
           </section>
         )}
+
+        {!me && view.isSpectator && (
+          <section className="z-20 shrink-0 -mx-2 rounded-t-2xl border-t-2 border-sky-400/60 bg-gradient-to-b from-[#1e2736]/96 to-[#131924] px-3 py-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-xs font-black text-sky-200">
+                  <Eye className="h-4 w-4 text-sky-300 shrink-0" />
+                  实时观战模式中（隐藏暗置身份与手牌）
+                </div>
+                <p className="mt-0.5 text-[10px] text-sky-100/75">
+                  点击任意角色卡或装备徽章可放大查看技能详情
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onPlaySound('click');
+                  onLeave();
+                }}
+                className="ali-btn-gold shrink-0 rounded-xl px-3 py-1.5 text-xs font-black"
+              >
+                退出观战
+              </button>
+            </div>
+          </section>
+        )}
       </main>
 
       {/* ---------- B. DESKTOP LANDSCAPE LAYOUT (>= 768px) ---------- */}
-      <main className="relative hidden md:flex flex-1 min-h-0 flex-col justify-between overflow-hidden px-4 py-1.5">
+      <main className="relative hidden md:flex flex-1 min-h-0 flex-col justify-between overflow-hidden px-4 py-1.5 xl:px-7 xl:py-2.5 2xl:px-10">
         {/* 1. OPPONENTS RING */}
-        <section className="ali-scroll z-10 flex shrink-0 items-start gap-2.5 overflow-x-auto pb-1 sm:flex-wrap sm:justify-center sm:overflow-visible">
+        <section className="ali-scroll z-10 flex shrink-0 items-start gap-2.5 xl:gap-3.5 overflow-x-auto pb-1 sm:flex-wrap sm:justify-center sm:overflow-visible">
           {opponents.map((opp) => {
             const dist = me ? calcDistance(view.players, me.playerId, opp.playerId) : 1;
             const isSelectable = targetConfig.validIds.has(opp.playerId);
@@ -1244,6 +1518,7 @@ export function GameTable({
                 selectable={isSelectable}
                 selected={isSelected}
                 onSelect={() => toggleTargetSelection(opp.playerId)}
+                onInspectCard={(card, ownerName) => inspectGameCard(card, ownerName)}
                 onInspect={() => {
                   if (opp.character) {
                     onPlaySound('click');
@@ -1274,7 +1549,7 @@ export function GameTable({
             </div>
 
             {/* Active Played Cards Showcase (Enlarged + Conversion Explainer Tags!) */}
-            <div className="flex min-h-[146px] sm:min-h-[210px] min-w-[220px] sm:min-w-[380px] items-center justify-center rounded-3xl border border-[#f5cc68]/25 bg-[#1e1008]/45 px-5 py-2.5 backdrop-blur-xs">
+            <div className="flex min-h-[146px] sm:min-h-[210px] xl:min-h-[245px] 2xl:min-h-[270px] min-w-[220px] sm:min-w-[380px] xl:min-w-[460px] items-center justify-center rounded-3xl border border-[#f5cc68]/25 bg-[#1e1008]/45 px-5 py-2.5 backdrop-blur-xs">
               {view.recentPlayed.length === 0 ? (
                 <div className="text-center text-xs text-[#d6b47e]/80">
                   <div className="font-storybook text-lg text-[#f3cf87]/85">阿狸梦之城牌桌</div>
@@ -1325,7 +1600,7 @@ export function GameTable({
           </div>
 
           {/* LIVE PLAY-BY-PLAY NARRATOR & CONVERSION EXPLAINER */}
-          <div className="w-full max-w-2xl rounded-2xl border border-[#f5cc68]/35 bg-[#231209]/82 px-3.5 py-2 shadow-lg backdrop-blur-sm">
+          <div className="w-full max-w-2xl xl:max-w-4xl rounded-2xl border border-[#f5cc68]/35 bg-[#231209]/82 px-3.5 py-2 xl:px-4 xl:py-2.5 shadow-lg backdrop-blur-sm">
             <div className="flex items-start gap-2">
               <div className="mt-0.5 flex shrink-0 items-center gap-1 rounded-full bg-[#cc3628]/85 px-2 py-0.5 text-[10px] font-black text-white">
                 <Mic className="h-3 w-3" />
@@ -1396,10 +1671,17 @@ export function GameTable({
             {/* Inline Action / Prompt Control Strip */}
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
               {inlinePrompt ? (
-                <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-[#f5cc68] bg-[#522414] px-3 py-2">
+                <div
+                  className={`flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border-2 px-3.5 py-2 ${
+                    inlinePrompt.type === 'respond_mofa'
+                      ? 'border-purple-400 bg-[#331747] shadow-[0_0_20px_rgba(168,85,247,0.35)]'
+                      : 'border-[#f5cc68] bg-[#522414]'
+                  }`}
+                >
                   <div className="flex items-center gap-2.5">
-                    <span className="text-xs sm:text-sm font-black text-[#fff0c2]">
-                      ⚡ {inlinePrompt.message}
+                    <span className="text-xs sm:text-sm xl:text-base font-black text-[#fff0c2]">
+                      {inlinePrompt.type === 'respond_mofa' ? '✨ 魔法抵消询问：' : '⚡ '}
+                      {inlinePrompt.message}
                     </span>
                     <CountdownBar
                       deadlineAt={inlinePrompt.timeoutAt ?? view.actionDeadlineAt}
@@ -1414,6 +1696,9 @@ export function GameTable({
                         selectedCardIds.length === 0 ||
                         (inlinePrompt.type === 'choose_discard' &&
                           selectedCardIds.length < (inlinePrompt.requiredCount ?? 1)) ||
+                        (inlinePrompt.type === 'choose_weapon_effect' &&
+                          inlinePrompt.weaponName === '金斧头' &&
+                          selectedCardIds.length < 2) ||
                         (inlinePrompt.type === 'choose_feixiang_redirect' &&
                           selectedTargetIds.length < 1)
                       }
@@ -1426,10 +1711,12 @@ export function GameTable({
                           targetIds: selectedTargetIds,
                         });
                       }}
-                      className="ali-btn-primary flex items-center gap-1 rounded-xl px-4 py-1.5 text-xs font-black"
+                      className="ali-btn-primary flex items-center gap-1 rounded-xl px-4 py-1.5 text-xs xl:text-sm font-black"
                     >
                       <Check className="h-3.5 w-3.5" />
-                      确认打出（{selectedCardIds.length}）
+                      {inlinePrompt.type === 'respond_mofa'
+                        ? `打出魔法抵消（${selectedCardIds.length}）`
+                        : `确认打出（${selectedCardIds.length}）`}
                     </button>
                     {inlinePrompt.optional && (
                       <button
@@ -1438,18 +1725,22 @@ export function GameTable({
                           onPlaySound('click');
                           onRespondPrompt({ promptId: inlinePrompt.id, accept: false });
                         }}
-                        className="flex items-center gap-1 rounded-xl border border-[#f5cc68]/60 bg-[#2d170c] px-3.5 py-1.5 text-xs font-bold text-[#f3d49b] hover:bg-[#462514]"
+                        className={
+                          inlinePrompt.type === 'respond_mofa'
+                            ? 'ali-btn-gold flex items-center gap-1 rounded-xl px-4 py-1.5 text-xs xl:text-sm font-black'
+                            : 'flex items-center gap-1 rounded-xl border border-[#f5cc68]/60 bg-[#2d170c] px-3.5 py-1.5 text-xs font-bold text-[#f3d49b] hover:bg-[#462514]'
+                        }
                       >
                         <X className="h-3.5 w-3.5" />
-                        放弃响应
+                        {inlinePrompt.type === 'respond_mofa' ? '不抵消（跳过）' : '放弃响应'}
                       </button>
                     )}
                   </div>
                 </div>
               ) : isMyPlayPhase ? (
                 <div className="flex w-full flex-wrap items-center justify-between gap-2">
-                  {/* Character Active Skills Strip */}
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  {/* Character Active & Passive Skills Strip */}
+                  <div className="flex flex-wrap items-center gap-2">
                     {activeSkillButtons.map((btn) => {
                       const active = btn.mode !== null && specialMode === btn.mode;
                       return (
@@ -1467,17 +1758,35 @@ export function GameTable({
                               setSpecialMode(active ? null : btn.mode);
                             }
                           }}
-                          className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-black transition ${
+                          className={`flex items-center gap-1.5 rounded-xl border-2 px-3.5 py-1.5 text-xs xl:text-sm font-black shadow-lg transition ${
                             active
-                              ? 'border-[#ffe17d] bg-[#cc3628] text-white shadow'
-                              : 'border-[#f5cc68]/60 bg-[#4b2916] text-[#ffe5a3] hover:bg-[#66381d]'
+                              ? 'border-[#fff2a6] bg-[#e03828] text-white ring-2 ring-[#ffe17d]/80 scale-[1.03]'
+                              : 'border-[#ffd45c] bg-gradient-to-r from-[#8f2d18] to-[#b5481a] text-[#fff6cf] hover:brightness-110 hover:scale-[1.02]'
                           }`}
                         >
-                          <Sparkles className="h-3.5 w-3.5" />
-                          {btn.label}
+                          <Sparkles className="h-4 w-4 text-[#ffe27a]" />
+                          发动技能：{btn.label}
                         </button>
                       );
                     })}
+                    {activeSkillButtons.length === 0 && me.character && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onPlaySound('click');
+                          setZoomItem({
+                            title: `${me.character!.name}（我的武将技能）`,
+                            subtitle: `体力 ${me.hp}/${me.maxHp} · 身份：${myRole?.name ?? ''}`,
+                            image: me.character!.frontImage,
+                            desc: me.character!.skillDescription,
+                          });
+                        }}
+                        className="flex items-center gap-1.5 rounded-xl border border-[#f7cf60]/75 bg-[#4a2614]/95 px-3 py-1.5 text-xs font-black text-[#ffe7a3] hover:bg-[#61331b]"
+                      >
+                        <Zap className="h-3.5 w-3.5 text-[#ffd45c]" />
+                        我的被动技：【{me.character.name}】· 点此查看说明
+                      </button>
+                    )}
                     {specialMode && (
                       <span className="text-xs font-bold text-[#ffd873]">
                         👉 {activeSkillButtons.find((b) => b.mode === specialMode)?.desc}
@@ -1626,41 +1935,104 @@ export function GameTable({
                   <div className="text-[10px] text-[#c8a774]">攻击范围 {getAttackRange(me)}</div>
                   <div className="flex flex-wrap gap-1">
                     {me.equipment.weapon && (
-                      <span className="inline-flex items-center gap-0.5 rounded bg-rose-950 border border-rose-500/50 px-1.5 py-0.5 text-[10px] font-bold text-rose-200">
+                      <button
+                        type="button"
+                        onClick={(e) => handleOwnEquipClick(me.equipment.weapon!, e)}
+                        title={
+                          canSelectOwnEquip(me.equipment.weapon)
+                            ? '点击选中此装备牌用于当前技能/效果'
+                            : '点击放大查看装备卡面与被动效果'
+                        }
+                        className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-bold transition ${
+                          selectedCardIds.includes(me.equipment.weapon.id)
+                            ? 'border-[#ffe17d] bg-[#cc3628] text-white ring-2 ring-[#ffe17d]'
+                            : canSelectOwnEquip(me.equipment.weapon)
+                            ? 'border-[#ffd45c] bg-rose-900 text-rose-100 hover:brightness-110'
+                            : 'border-rose-500/50 bg-rose-950 text-rose-200 hover:border-rose-300 hover:bg-rose-900'
+                        }`}
+                      >
                         <Swords className="h-2.5 w-2.5" />
                         {me.equipment.weapon.name}({me.equipment.weapon.attackRange ?? 1})
-                      </span>
+                      </button>
                     )}
                     {me.equipment.armor && (
-                      <span className="inline-flex items-center gap-0.5 rounded bg-sky-950 border border-sky-400/50 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
+                      <button
+                        type="button"
+                        onClick={(e) => handleOwnEquipClick(me.equipment.armor!, e)}
+                        title={
+                          canSelectOwnEquip(me.equipment.armor)
+                            ? '点击选中此装备牌用于当前技能/效果'
+                            : '点击放大查看防具卡面与被动效果'
+                        }
+                        className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-bold transition ${
+                          selectedCardIds.includes(me.equipment.armor.id)
+                            ? 'border-[#ffe17d] bg-[#cc3628] text-white ring-2 ring-[#ffe17d]'
+                            : canSelectOwnEquip(me.equipment.armor)
+                            ? 'border-[#ffd45c] bg-sky-900 text-sky-100 hover:brightness-110'
+                            : 'border-sky-400/50 bg-sky-950 text-sky-200 hover:border-sky-300 hover:bg-sky-900'
+                        }`}
+                      >
                         <Shield className="h-2.5 w-2.5" />
                         {me.equipment.armor.name}
-                      </span>
+                      </button>
                     )}
                     {me.equipment.horse_plus && (
-                      <span className="rounded bg-emerald-950 border border-emerald-400/50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
+                      <button
+                        type="button"
+                        onClick={(e) => handleOwnEquipClick(me.equipment.horse_plus!, e)}
+                        title={
+                          canSelectOwnEquip(me.equipment.horse_plus)
+                            ? '点击选中此装备牌用于当前技能/效果'
+                            : '点击放大查看 +1 道具卡面'
+                        }
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-bold transition ${
+                          selectedCardIds.includes(me.equipment.horse_plus.id)
+                            ? 'border-[#ffe17d] bg-[#cc3628] text-white ring-2 ring-[#ffe17d]'
+                            : canSelectOwnEquip(me.equipment.horse_plus)
+                            ? 'border-[#ffd45c] bg-emerald-900 text-emerald-100 hover:brightness-110'
+                            : 'border-emerald-400/50 bg-emerald-950 text-emerald-200 hover:border-emerald-300 hover:bg-emerald-900'
+                        }`}
+                      >
                         +1 {me.equipment.horse_plus.name}
-                      </span>
+                      </button>
                     )}
                     {me.equipment.horse_minus && (
-                      <span className="rounded bg-amber-950 border border-amber-400/50 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                      <button
+                        type="button"
+                        onClick={(e) => handleOwnEquipClick(me.equipment.horse_minus!, e)}
+                        title={
+                          canSelectOwnEquip(me.equipment.horse_minus)
+                            ? '点击选中此装备牌用于当前技能/效果'
+                            : '点击放大查看 -1 道具卡面'
+                        }
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-bold transition ${
+                          selectedCardIds.includes(me.equipment.horse_minus.id)
+                            ? 'border-[#ffe17d] bg-[#cc3628] text-white ring-2 ring-[#ffe17d]'
+                            : canSelectOwnEquip(me.equipment.horse_minus)
+                            ? 'border-[#ffd45c] bg-amber-900 text-amber-100 hover:brightness-110'
+                            : 'border-amber-400/50 bg-amber-950 text-amber-200 hover:border-amber-300 hover:bg-amber-900'
+                        }`}
+                      >
                         -1 {me.equipment.horse_minus.name}
-                      </span>
+                      </button>
                     )}
                     {me.judgeZone.map((j, i) => (
-                      <span
+                      <button
                         key={i}
-                        className="rounded bg-purple-950 border border-purple-400/60 px-1.5 py-0.5 text-[10px] font-bold text-purple-200"
+                        type="button"
+                        onClick={() => inspectGameCard(j.card, '我的判定区')}
+                        title="点击查看判定牌效果"
+                        className="rounded border border-purple-400/60 bg-purple-950 px-1.5 py-0.5 text-[10px] font-bold text-purple-200 hover:border-purple-300 hover:bg-purple-900"
                       >
                         ⚡{j.asType === 'skill_nvshen' ? '女神' : '时光旅行'}
-                      </span>
+                      </button>
                     ))}
                   </div>
                 </div>
               </div>
 
-              {/* Fanned Hand Cards with ZERO Top Clipping (generous pt-10 headroom!) */}
-              <div className="ali-scroll flex flex-1 items-end overflow-x-auto pb-1.5 pt-10 -mt-5 px-3">
+              {/* Fanned Hand Cards with ZERO Top Clipping (generous pt-12 headroom!) */}
+              <div className="ali-scroll flex flex-1 items-end overflow-x-auto overflow-y-hidden pb-1.5 pt-12 -mt-7 px-3">
                 <div className="mx-auto flex items-end -space-x-5 sm:-space-x-6 md:-space-x-7">
                   {myHand.map((card, idx) => {
                     const isSel = selectedCardIds.includes(card.id);
@@ -1722,6 +2094,36 @@ export function GameTable({
                   )}
                 </div>
               </div>
+            </div>
+          </section>
+        )}
+
+        {!me && view.isSpectator && (
+          <section className="z-20 shrink-0 rounded-t-3xl border-t-2 border-sky-400/60 bg-gradient-to-b from-[#1e2736]/96 to-[#131924]/98 px-6 py-4 shadow-[0_-10px_30px_rgba(0,0,0,0.55)]">
+            <div className="mx-auto flex max-w-4xl items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-sky-400/60 bg-sky-950/90 text-sky-300">
+                  <Eye className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="font-storybook text-lg text-sky-200">
+                    实时观战席 · 正在观看第 {view.roundNumber} 轮对局
+                  </div>
+                  <div className="text-xs text-sky-100/75">
+                    公平防窥视：观战视角自动隐藏各玩家手牌与暗置身份；点击任意玩家卡或装备徽章可放大查阅技能详情。
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onPlaySound('click');
+                  onLeave();
+                }}
+                className="ali-btn-gold shrink-0 rounded-xl px-5 py-2 text-xs font-black"
+              >
+                退出观战 · 返回大厅
+              </button>
             </div>
           </section>
         )}

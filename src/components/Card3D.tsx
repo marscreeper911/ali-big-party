@@ -23,10 +23,10 @@ interface Card3DProps {
 const SIZE_CLASSES: Record<NonNullable<Card3DProps['size']>, string> = {
   xs: 'w-[70px] aspect-[5/7]',
   mobile: 'w-[92px] aspect-[5/7]',
-  sm: 'w-24 sm:w-28 aspect-[5/7]',
-  md: 'w-28 sm:w-36 md:w-40 aspect-[5/7]',
-  lg: 'w-36 sm:w-44 aspect-[5/7]',
-  xl: 'w-60 sm:w-72 aspect-[5/7]',
+  sm: 'w-24 sm:w-28 xl:w-32 2xl:w-36 aspect-[5/7]',
+  md: 'w-28 sm:w-36 md:w-40 xl:w-44 2xl:w-48 aspect-[5/7]',
+  lg: 'w-36 sm:w-44 xl:w-48 aspect-[5/7]',
+  xl: 'w-60 sm:w-72 xl:w-80 aspect-[5/7]',
 };
 
 export function Card3D({

@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { AudioControl } from './components/AudioControl';
+import { CardCodexModal } from './components/CardCodexModal';
 import { FlipbookModal } from './components/FlipbookModal';
 import { GameTable } from './components/GameTable';
 import { LobbyView } from './components/LobbyView';
 import { RoomView } from './components/RoomView';
 import { SettingsModal } from './components/SettingsModal';
+import { TutorialModal } from './components/TutorialModal';
 import { useGameSocket } from './hooks/useSocket';
 import { useSound } from './hooks/useSound';
 
@@ -15,6 +17,8 @@ export default function App() {
   // Play hints MUST default to OFF (false)!
   const [showPlayHints, setShowPlayHints] = useState<boolean>(false);
   const [rulebookOpen, setRulebookOpen] = useState(false);
+  const [codexOpen, setCodexOpen] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [initialRoomCode, setInitialRoomCode] = useState('');
 
@@ -28,6 +32,20 @@ export default function App() {
   }, []);
 
   const inGame = Boolean(socket.gameView && socket.room);
+
+  const startGuidedPractice = () => {
+    let savedName = '阿狸新手';
+    try {
+      savedName = localStorage.getItem('ali_player_name') || '阿狸新手';
+    } catch {}
+    setShowPlayHints(true);
+    void socket.createRoom(
+      savedName,
+      { maxPlayers: 4, aiSpeed: 'relaxed', haopaiAsWanjian: false },
+      true,
+      true
+    );
+  };
 
   return (
     <div
@@ -72,6 +90,7 @@ export default function App() {
           onVolumeChange={sound.setVolume}
           onPlaySound={sound.play}
           onOpenRulebook={() => setRulebookOpen(true)}
+          onOpenCodex={() => setCodexOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
           onPickCharacter={socket.pickCharacter}
           onPlayCard={socket.playCard}
@@ -100,6 +119,7 @@ export default function App() {
             void socket.startGame();
           }}
           onLeave={socket.leaveRoom}
+          onSwitchSpectator={socket.switchSpectator}
           onClickSound={() => sound.play('click')}
         />
       ) : (
@@ -110,10 +130,12 @@ export default function App() {
           onCreateRoom={(name, settings, soloAiFill, autoStart) => {
             void socket.createRoom(name, settings, soloAiFill, autoStart);
           }}
-          onJoinRoom={(code, name) => {
-            void socket.joinRoom(code, name);
+          onJoinRoom={(code, name, asSpectator) => {
+            void socket.joinRoom(code, name, asSpectator);
           }}
           onOpenRulebook={() => setRulebookOpen(true)}
+          onOpenCodex={() => setCodexOpen(true)}
+          onOpenTutorial={() => setTutorialOpen(true)}
           onClickSound={() => sound.play('click')}
         />
       )}
@@ -123,6 +145,21 @@ export default function App() {
         open={rulebookOpen}
         onClose={() => setRulebookOpen(false)}
         onPageTurn={() => sound.play('pageTurn')}
+      />
+
+      {/* Full 162-Card Searchable Gallery Codex */}
+      <CardCodexModal
+        open={codexOpen}
+        onClose={() => setCodexOpen(false)}
+        onSound={() => sound.play('cardFlip')}
+      />
+
+      {/* Interactive Beginner Tutorial & 1-Click Guided Practice */}
+      <TutorialModal
+        open={tutorialOpen}
+        onClose={() => setTutorialOpen(false)}
+        onStartPractice={startGuidedPractice}
+        onSound={() => sound.play('click')}
       />
 
       {/* In-Game Settings Modal (Play Hints Default OFF!) */}

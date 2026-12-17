@@ -91,12 +91,19 @@ export interface RoomSeat {
   ready: boolean;
 }
 
+export interface RoomSpectator {
+  playerId: string;
+  name: string;
+  connected: boolean;
+}
+
 export interface RoomInfo {
   roomCode: string;
   hostId: string;
   status: 'waiting' | 'playing' | 'finished';
   settings: RoomSettings;
   seats: RoomSeat[];
+  spectators: RoomSpectator[];
 }
 
 export interface EquipmentState {
@@ -230,6 +237,8 @@ export interface GameView {
   roundNumber: number;
   currentTurnPlayerId: string;
   viewerId: string;
+  isSpectator?: boolean;
+  spectatorCount?: number;
   drawPileCount: number;
   discardPileCount: number;
   topDiscardCard: GameCardInstance | null;

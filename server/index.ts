@@ -99,11 +99,19 @@ function broadcastRoom(room: ManagedRoom): void {
 
 function broadcastGame(room: ManagedRoom): void {
   if (!room.engine) return;
+  const specCount = room.spectators.filter((s) => s.connected).length;
   for (const seat of room.seats) {
     if (seat.isAi) continue;
     const sid = playerSockets.get(seat.playerId);
     if (sid) {
-      io.to(sid).emit('game:state', room.engine.getViewFor(seat.playerId));
+      io.to(sid).emit('game:state', room.engine.getViewFor(seat.playerId, specCount));
+    }
+  }
+  for (const spec of room.spectators) {
+    if (!spec.connected) continue;
+    const sid = playerSockets.get(spec.playerId);
+    if (sid) {
+      io.to(sid).emit('game:state', room.engine.getViewFor(spec.playerId, specCount));
     }
   }
 }
@@ -141,24 +149,40 @@ io.on('connection', (socket) => {
   socket.on(
     'room:join',
     (
-      payload: { roomCode: string; playerId: string; playerName: string },
-      ack?: (res: { ok: boolean; room?: ReturnType<RoomManager['toRoomInfo']>; error?: string }) => void
+      payload: { roomCode: string; playerId: string; playerName: string; asSpectator?: boolean },
+      ack?: (res: { ok: boolean; room?: ReturnType<RoomManager['toRoomInfo']>; joinedAsSpectator?: boolean; error?: string }) => void
     ) => {
       const pid = payload.playerId || `p_${socket.id}`;
       playerSockets.set(pid, socket.id);
-      const result = roomManager.joinRoom(payload.roomCode, pid, payload.playerName);
+      const result = roomManager.joinRoom(
+        payload.roomCode,
+        pid,
+        payload.playerName,
+        Boolean(payload.asSpectator)
+      );
       if (!result.ok) {
         ack?.({ ok: false, error: result.error });
         return;
       }
       socketToPlayer.set(socket.id, { playerId: pid, roomCode: result.room.roomCode });
       void socket.join(result.room.roomCode);
-      ack?.({ ok: true, room: roomManager.toRoomInfo(result.room) });
+      ack?.({
+        ok: true,
+        room: roomManager.toRoomInfo(result.room),
+        joinedAsSpectator: result.joinedAsSpectator,
+      });
       if (result.room.engine) {
-        socket.emit('game:state', result.room.engine.getViewFor(pid));
+        const specCount = result.room.spectators.filter((s) => s.connected).length;
+        socket.emit('game:state', result.room.engine.getViewFor(pid, specCount));
       }
     }
   );
+
+  socket.on('room:switch_spectator', (payload: { roomCode: string; toSpectator: boolean }) => {
+    const meta = socketToPlayer.get(socket.id);
+    if (!meta) return;
+    roomManager.switchRoleSeat(payload.roomCode, meta.playerId, payload.toSpectator);
+  });
 
   socket.on('room:update_settings', (payload: { roomCode: string; settings: Partial<RoomSettings> }) => {
     const meta = socketToPlayer.get(socket.id);

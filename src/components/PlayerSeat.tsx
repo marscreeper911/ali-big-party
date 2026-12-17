@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion';
 import { Bot, Shield, Swords, Zap } from 'lucide-react';
 import { CARD_BACKS, ROLES } from '../../shared/cards';
-import type { PlayerPublicView } from '../../shared/types';
+import type { GameCardInstance, PlayerPublicView } from '../../shared/types';
 import { HpCardStack } from './HpCardStack';
 
 interface PlayerSeatProps {
@@ -13,6 +13,7 @@ interface PlayerSeatProps {
   selected: boolean;
   onSelect: () => void;
   onInspect: () => void;
+  onInspectCard?: (card: GameCardInstance, ownerName: string) => void;
   compact?: boolean;
 }
 
@@ -32,6 +33,7 @@ export function PlayerSeat({
   selected,
   onSelect,
   onInspect,
+  onInspectCard,
   compact = false,
 }: PlayerSeatProps) {
   const roleInfo = player.role ? ROLES[player.role] : null;
@@ -55,7 +57,7 @@ export function PlayerSeat({
           : isCurrentTurn
           ? 'border-[#f7cf60] bg-[#462514]/92 shadow-[0_0_20px_rgba(247,207,96,0.4)]'
           : 'border-[#c68d3a]/55 bg-[#331c11]/88 hover:border-[#e6b35c]/80'
-      } ${compact ? 'min-w-[168px]' : 'w-[216px] sm:w-[244px]'}`}
+      } ${compact ? 'min-w-[168px]' : 'w-[216px] sm:w-[244px] xl:w-[272px] 2xl:w-[296px]'}`}
     >
       {/* Top Identity & Status Row */}
       <div className="mb-1.5 flex items-center justify-between gap-1">
@@ -125,39 +127,77 @@ export function PlayerSeat({
         </div>
       </div>
 
-      {/* Bottom Equipment & Judge Badges */}
+      {/* Bottom Equipment & Judge Badges (ALL clickable to zoom inspect card!) */}
       {(equipCount > 0 || player.judgeZone.length > 0) && (
         <div className="mt-2 flex flex-wrap gap-1 border-t border-[#c68d3a]/30 pt-1.5">
           {player.equipment.weapon && (
-            <span className="inline-flex items-center gap-0.5 rounded bg-rose-950/90 border border-rose-500/50 px-1.5 py-0.5 text-[10px] font-bold text-rose-200">
+            <button
+              type="button"
+              title="点击查看武器详情"
+              onClick={(e) => {
+                e.stopPropagation();
+                onInspectCard?.(player.equipment.weapon!, player.name);
+              }}
+              className="inline-flex items-center gap-0.5 rounded bg-rose-950/90 border border-rose-500/60 px-1.5 py-0.5 text-[10px] xl:text-xs font-bold text-rose-100 transition hover:scale-105 hover:border-rose-300"
+            >
               <Swords className="h-2.5 w-2.5" />
               {player.equipment.weapon.name}({player.equipment.weapon.attackRange ?? 1})
-            </span>
+            </button>
           )}
           {player.equipment.armor && (
-            <span className="inline-flex items-center gap-0.5 rounded bg-sky-950/90 border border-sky-400/50 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
+            <button
+              type="button"
+              title="点击查看防具详情"
+              onClick={(e) => {
+                e.stopPropagation();
+                onInspectCard?.(player.equipment.armor!, player.name);
+              }}
+              className="inline-flex items-center gap-0.5 rounded bg-sky-950/90 border border-sky-400/60 px-1.5 py-0.5 text-[10px] xl:text-xs font-bold text-sky-100 transition hover:scale-105 hover:border-sky-200"
+            >
               <Shield className="h-2.5 w-2.5" />
               {player.equipment.armor.name}
-            </span>
+            </button>
           )}
           {player.equipment.horse_plus && (
-            <span className="rounded bg-emerald-950/90 border border-emerald-400/50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
+            <button
+              type="button"
+              title="点击查看防御道具详情"
+              onClick={(e) => {
+                e.stopPropagation();
+                onInspectCard?.(player.equipment.horse_plus!, player.name);
+              }}
+              className="rounded bg-emerald-950/90 border border-emerald-400/60 px-1.5 py-0.5 text-[10px] xl:text-xs font-bold text-emerald-100 transition hover:scale-105 hover:border-emerald-200"
+            >
               +1 {player.equipment.horse_plus.name}
-            </span>
+            </button>
           )}
           {player.equipment.horse_minus && (
-            <span className="rounded bg-amber-950/90 border border-amber-400/50 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+            <button
+              type="button"
+              title="点击查看进攻道具详情"
+              onClick={(e) => {
+                e.stopPropagation();
+                onInspectCard?.(player.equipment.horse_minus!, player.name);
+              }}
+              className="rounded bg-amber-950/90 border border-amber-400/60 px-1.5 py-0.5 text-[10px] xl:text-xs font-bold text-amber-100 transition hover:scale-105 hover:border-amber-200"
+            >
               -1 {player.equipment.horse_minus.name}
-            </span>
+            </button>
           )}
           {player.judgeZone.map((j, i) => (
-            <span
+            <button
               key={i}
-              className="inline-flex items-center gap-0.5 rounded bg-purple-950/90 border border-purple-400/60 px-1.5 py-0.5 text-[10px] font-bold text-purple-200"
+              type="button"
+              title="点击查看判定牌详情"
+              onClick={(e) => {
+                e.stopPropagation();
+                onInspectCard?.(j.card, `${player.name} 判定区`);
+              }}
+              className="inline-flex items-center gap-0.5 rounded bg-purple-950/90 border border-purple-400/60 px-1.5 py-0.5 text-[10px] xl:text-xs font-bold text-purple-100 transition hover:scale-105 hover:border-purple-200"
             >
               <Zap className="h-2.5 w-2.5" />
               {j.asType === 'skill_nvshen' ? '女神' : '时光旅行'}
-            </span>
+            </button>
           ))}
         </div>
       )}

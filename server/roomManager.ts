@@ -1,4 +1,4 @@
-import type { RoomInfo, RoomSeat, RoomSettings } from '../shared/types.js';
+import type { RoomInfo, RoomSeat, RoomSettings, RoomSpectator } from '../shared/types.js';
 import { SmartAiPlayer } from './aiPlayer.js';
 import { GameEngine } from './gameEngine.js';
 
@@ -29,6 +29,7 @@ export interface ManagedRoom {
   status: 'waiting' | 'playing' | 'finished';
   settings: RoomSettings;
   seats: RoomSeat[];
+  spectators: RoomSpectator[];
   engine: GameEngine | null;
   createdAt: number;
 }
@@ -75,6 +76,7 @@ export class RoomManager {
       status: room.status,
       settings: room.settings,
       seats: room.seats,
+      spectators: room.spectators,
     };
   }
 
@@ -110,6 +112,7 @@ export class RoomManager {
           ready: true,
         },
       ],
+      spectators: [],
       engine: null,
       createdAt: Date.now(),
     };
@@ -126,12 +129,13 @@ export class RoomManager {
   public joinRoom(
     roomCode: string,
     playerId: string,
-    playerName: string
-  ): { ok: true; room: ManagedRoom } | { ok: false; error: string } {
+    playerName: string,
+    asSpectator = false
+  ): { ok: true; room: ManagedRoom; joinedAsSpectator?: boolean } | { ok: false; error: string } {
     const room = this.getRoom(roomCode);
     if (!room) return { ok: false, error: '房间不存在，请检查房间号！' };
 
-    // Reconnect existing player
+    // 1. Reconnect existing seated player
     const existing = room.seats.find((s) => s.playerId === playerId);
     if (existing) {
       existing.connected = true;
@@ -139,11 +143,31 @@ export class RoomManager {
       room.engine?.setConnection(playerId, true);
       this.onRoomBroadcast(room);
       if (room.engine) this.onGameBroadcast(room);
-      return { ok: true, room };
+      return { ok: true, room, joinedAsSpectator: false };
     }
 
-    if (room.status === 'playing') {
-      return { ok: false, error: '该房间对局已经开始，无法中途加入！' };
+    // 2. Reconnect existing spectator
+    const existingSpec = room.spectators.find((s) => s.playerId === playerId);
+    if (existingSpec) {
+      existingSpec.connected = true;
+      if (playerName.trim()) existingSpec.name = playerName.trim();
+      this.onRoomBroadcast(room);
+      if (room.engine) this.onGameBroadcast(room);
+      return { ok: true, room, joinedAsSpectator: true };
+    }
+
+    // 3. Explicit spectator OR game already playing OR room full (no AI to replace) -> join Spectator Seat!
+    const roomFullNoAi =
+      room.seats.length >= room.settings.maxPlayers && !room.seats.some((s) => s.isAi);
+    if (asSpectator || room.status === 'playing' || roomFullNoAi) {
+      room.spectators.push({
+        playerId,
+        name: playerName.trim() || `观战观众${room.spectators.length + 1}`,
+        connected: true,
+      });
+      this.onRoomBroadcast(room);
+      if (room.engine) this.onGameBroadcast(room);
+      return { ok: true, room, joinedAsSpectator: true };
     }
 
     if (room.seats.length >= room.settings.maxPlayers) {
@@ -160,9 +184,8 @@ export class RoomManager {
           ready: true,
         };
         this.onRoomBroadcast(room);
-        return { ok: true, room };
+        return { ok: true, room, joinedAsSpectator: false };
       }
-      return { ok: false, error: '房间人数已满！' };
     }
 
     room.seats.push({
@@ -176,7 +199,52 @@ export class RoomManager {
     });
     this.reindexSeats(room);
     this.onRoomBroadcast(room);
-    return { ok: true, room };
+    return { ok: true, room, joinedAsSpectator: false };
+  }
+
+  /** Switch between player seat and spectator seat in waiting room */
+  public switchRoleSeat(roomCode: string, playerId: string, toSpectator: boolean): boolean {
+    const room = this.getRoom(roomCode);
+    if (!room || room.status === 'playing') return false;
+
+    if (toSpectator) {
+      const idx = room.seats.findIndex((s) => s.playerId === playerId && !s.isAi);
+      if (idx === -1) return false;
+      const [seat] = room.seats.splice(idx, 1);
+      room.spectators.push({ playerId: seat.playerId, name: seat.name, connected: seat.connected });
+      if (room.hostId === playerId) {
+        const nextHuman = room.seats.find((s) => !s.isAi);
+        if (nextHuman) room.hostId = nextHuman.playerId;
+      }
+      this.reindexSeats(room);
+      this.onRoomBroadcast(room);
+      return true;
+    } else {
+      const sIdx = room.spectators.findIndex((s) => s.playerId === playerId);
+      if (sIdx === -1) return false;
+      const spec = room.spectators[sIdx];
+      if (room.seats.length >= room.settings.maxPlayers) {
+        const aiIdx = room.seats.findIndex((s) => s.isAi);
+        if (aiIdx === -1) return false;
+        room.seats.splice(aiIdx, 1);
+      }
+      room.spectators.splice(sIdx, 1);
+      room.seats.push({
+        seatIndex: room.seats.length,
+        playerId: spec.playerId,
+        name: spec.name,
+        isAi: false,
+        isHost: room.seats.filter((s) => !s.isAi).length === 0,
+        connected: spec.connected,
+        ready: true,
+      });
+      if (!room.seats.some((s) => s.playerId === room.hostId)) {
+        room.hostId = spec.playerId;
+      }
+      this.reindexSeats(room);
+      this.onRoomBroadcast(room);
+      return true;
+    }
   }
 
   public updateSettings(
@@ -251,6 +319,16 @@ export class RoomManager {
   public leaveActiveGame(roomCode: string, playerId: string): boolean {
     const room = this.getRoom(roomCode);
     if (!room) return false;
+
+    // Spectator leaving
+    const specIdx = room.spectators.findIndex((s) => s.playerId === playerId);
+    if (specIdx >= 0) {
+      room.spectators.splice(specIdx, 1);
+      this.onRoomBroadcast(room);
+      if (room.engine) this.onGameBroadcast(room);
+      return true;
+    }
+
     const seat = room.seats.find((s) => s.playerId === playerId);
     if (!seat) return false;
 
@@ -297,11 +375,18 @@ export class RoomManager {
     if (!room || room.status === 'playing') return false;
     if (actorId !== room.hostId && actorId !== targetPlayerId) return false;
 
+    const specIdx = room.spectators.findIndex((s) => s.playerId === targetPlayerId);
+    if (specIdx >= 0) {
+      room.spectators.splice(specIdx, 1);
+      this.onRoomBroadcast(room);
+      return true;
+    }
+
     const idx = room.seats.findIndex((s) => s.playerId === targetPlayerId);
     if (idx === -1) return false;
     room.seats.splice(idx, 1);
 
-    if (room.seats.filter((s) => !s.isAi).length === 0) {
+    if (room.seats.filter((s) => !s.isAi).length === 0 && room.spectators.length === 0) {
       room.engine?.destroy();
       this.rooms.delete(room.roomCode);
       return true;
@@ -321,6 +406,12 @@ export class RoomManager {
 
   public handleDisconnect(playerId: string): void {
     for (const room of this.rooms.values()) {
+      const spec = room.spectators.find((s) => s.playerId === playerId);
+      if (spec) {
+        spec.connected = false;
+        this.onRoomBroadcast(room);
+        continue;
+      }
       const seat = room.seats.find((s) => s.playerId === playerId);
       if (!seat) continue;
       seat.connected = false;

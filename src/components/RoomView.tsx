@@ -5,12 +5,14 @@ import {
   Check,
   Copy,
   Crown,
+  Eye,
   Globe,
   LogOut,
   Play,
   Sparkles,
   Trash2,
   UserPlus,
+  Users,
   Wifi,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -27,6 +29,7 @@ interface RoomViewProps {
   onRemoveSeat: (targetId: string) => void;
   onStartGame: () => void;
   onLeave: () => void;
+  onSwitchSpectator: (toSpectator: boolean) => void;
   onClickSound: () => void;
 }
 
@@ -46,9 +49,11 @@ export function RoomView({
   onRemoveSeat,
   onStartGame,
   onLeave,
+  onSwitchSpectator,
   onClickSound,
 }: RoomViewProps) {
   const isHost = room.hostId === playerId;
+  const isSpectator = room.spectators?.some((s) => s.playerId === playerId) ?? false;
   const [copiedType, setCopiedType] = useState<'public' | 'lan' | null>(null);
   const [netInfo, setNetInfo] = useState<NetworkInfo | null>(null);
 
@@ -104,11 +109,11 @@ export function RoomView({
   };
 
   return (
-    <div className="ali-table-bg flex min-h-dvh w-full max-w-full items-start sm:items-center justify-center overflow-x-hidden px-3 pt-14 pb-12 sm:px-6 sm:py-6 box-border">
+    <div className="ali-table-bg flex min-h-dvh w-full max-w-full items-start sm:items-center justify-center overflow-x-hidden px-3 pt-14 pb-12 sm:px-6 sm:py-8 box-border">
       <motion.div
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
-        className="ali-parchment w-full max-w-4xl min-w-0 rounded-3xl p-3.5 sm:p-6 box-border"
+        className="ali-parchment w-full max-w-5xl 2xl:max-w-6xl min-w-0 rounded-3xl p-3.5 sm:p-6 xl:p-7 box-border"
       >
         {/* Top Bar */}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#d79c3a]/50 pb-4">
@@ -303,6 +308,53 @@ export function RoomView({
                   </div>
                 );
               })}
+            </div>
+
+            {/* Spectator Lounge */}
+            <div className="mt-3 rounded-2xl border border-[#d79c3a]/50 bg-[#fffaf0]/80 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-black text-[#5a3518]">
+                  <Eye className="h-4 w-4 text-[#2d826e]" />
+                  观战席（{room.spectators?.length ?? 0} 人）
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClickSound();
+                    onSwitchSpectator(!isSpectator);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#d79c3a] bg-[#fff7e2] px-2.5 py-1 text-xs font-bold text-[#5a3518] hover:bg-[#f4ddb0]"
+                >
+                  {isSpectator ? (
+                    <>
+                      <Users className="h-3.5 w-3.5" />
+                      上桌入座
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="h-3.5 w-3.5" />
+                      切到观战席
+                    </>
+                  )}
+                </button>
+              </div>
+              {room.spectators && room.spectators.length > 0 ? (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {room.spectators.map((sp) => (
+                    <span
+                      key={sp.playerId}
+                      className="inline-flex items-center gap-1 rounded-full border border-[#2d826e]/40 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-900"
+                    >
+                      👁️ {sp.name}
+                      {sp.playerId === playerId && ' (我)'}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-1.5 text-[11px] text-[#8a6541]">
+                  暂无观战者。未入座或开局后进入房间的好友将自动进入观战席实时观战。
+                </p>
+              )}
             </div>
           </div>
 
