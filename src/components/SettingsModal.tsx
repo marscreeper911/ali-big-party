@@ -174,7 +174,7 @@ export function SettingsModal({
                   type="range"
                   min={0}
                   max={1}
-                  step={0.05}
+                  step={0.01}
                   value={bgmEnabled ? bgmVolume : 0}
                   onChange={(e) => {
                     const v = Number(e.target.value);

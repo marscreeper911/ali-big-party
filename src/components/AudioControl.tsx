@@ -115,7 +115,7 @@ export function AudioControl({
               type="range"
               min={0}
               max={1}
-              step={0.05}
+              step={0.01}
               value={bgmEnabled ? bgmVolume : 0}
               onChange={(e) => {
                 const val = Number(e.target.value);

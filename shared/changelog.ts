@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.4.2';
+export const APP_VERSION = 'v1.4.3';
 
 export interface ChangelogEntry {
   version: string;
@@ -8,6 +8,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v1.4.3',
+    date: '2026-12-18',
+    title: '实装全新梦之城圆舞曲 BGM · 5% 轻柔默认氛围音量',
+    highlights: [
+      '替换全新童话圆舞曲背景音乐（Dream City Party），默认以 5% 轻柔氛围音量开启，并支持 1% 精度微调',
+      '增加音频缓存版本号，确保所有玩家刷新后立即听到最新背景音乐',
+    ],
+  },
   {
     version: 'v1.4.2',
     date: '2026-12-18',

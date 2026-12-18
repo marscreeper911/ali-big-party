@@ -7,6 +7,10 @@ logs/
 # exclude huge raw phone/CamScanner originals from Git uploads:
 卡牌图片/
 assets/generated_raw/
+# Keep local backup/alternate BGM files on disk without bloating Git uploads:
+assets/audio/*_old_synth.mp3
+assets/audio/dream_city.mp3
+assets/audio/dream_city_party.mp3
 *.log
 .DS_Store
 Thumbs.db
