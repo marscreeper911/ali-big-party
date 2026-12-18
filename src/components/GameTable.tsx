@@ -9,6 +9,7 @@ import {
   Lightbulb,
   Lock,
   LogOut,
+  MessageCircle,
   Mic,
   ScrollText,
   Settings,
@@ -33,8 +34,11 @@ import {
 } from '../../shared/cards';
 import type {
   ActivateSkillAction,
+  ChatMessage,
+  ChatPropType,
   GameCardInstance,
   GameView,
+  JudgeCardEntry,
   PlayCardAction,
   PlayerPublicView,
   RespondPromptAction,
@@ -48,6 +52,7 @@ import { CountdownBar } from './CountdownBar';
 import { HpCardStack } from './HpCardStack';
 import { MatchReviewModal } from './MatchReviewModal';
 import { PlayerSeat, type PrivatePlayerNote } from './PlayerSeat';
+import { TableChatDrawer, TableChatEffects } from './TableChat';
 import { VictoryModal } from './VictoryModal';
 
 const QUICK_PRIVATE_TAGS = ['像梦之城', '像巫师', '像封印', '疑似队友', '重点集火', '有魔法/闪'];
@@ -77,6 +82,13 @@ interface GameTableProps {
   onBackToRoom: () => void;
   onLeave: () => void;
   onToggleAiTakeover: (enabled: boolean) => void;
+  chatMessages: ChatMessage[];
+  onSendChat: (payload: {
+    kind: 'text' | 'quick' | 'throw';
+    text: string;
+    targetId?: string;
+    propType?: ChatPropType;
+  }) => void;
 }
 
 const PHASE_LABELS: Record<string, string> = {
@@ -131,6 +143,8 @@ export function GameTable({
   onBackToRoom,
   onLeave,
   onToggleAiTakeover,
+  chatMessages,
+  onSendChat,
 }: GameTableProps) {
   const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
   const [selectedTargetIds, setSelectedTargetIds] = useState<string[]>([]);
@@ -145,6 +159,8 @@ export function GameTable({
     gameCard?: GameCardInstance;
   } | null>(null);
   const [showLogDrawer, setShowLogDrawer] = useState(false);
+  const [showChatDrawer, setShowChatDrawer] = useState(false);
+  const [lastReadChatCount, setLastReadChatCount] = useState(0);
   const [skillBanner, setSkillBanner] = useState<{ id: string; text: string } | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [damagedIds, setDamagedIds] = useState<string[]>([]);
@@ -379,6 +395,54 @@ export function GameTable({
     setSelectedTargetIds([]);
     setSpecialMode(null);
   }, [view.phase, view.currentTurnPlayerId, view.prompt?.id]);
+
+  // Urgent sound cue whenever a Magic (魔法) prompt asks the viewer
+  useEffect(() => {
+    if (inlinePrompt?.type === 'respond_mofa') {
+      onPlaySound('skill');
+    }
+  }, [inlinePrompt?.id, inlinePrompt?.type, onPlaySound]);
+
+  // Clear unread chat badge when drawer is open
+  useEffect(() => {
+    if (showChatDrawer) {
+      setLastReadChatCount(chatMessages.length);
+    }
+  }, [showChatDrawer, chatMessages.length]);
+
+  const unreadChatCount = showChatDrawer ? 0 : Math.max(0, chatMessages.length - lastReadChatCount);
+
+  // Detect whether current respond_mofa is a harmful/negative trick targeting viewer!
+  const isMofaThreatToMe = useMemo(() => {
+    if (!inlinePrompt || inlinePrompt.type !== 'respond_mofa' || !me) return false;
+    const desc = inlinePrompt.triggerCardName ?? '';
+    const isBeneficial =
+      desc.includes('被窝') ||
+      desc.includes('家庭聚餐') ||
+      (desc.includes('好牌') && !view.settings.haopaiAsWanjian);
+    if (isBeneficial) return false;
+    return inlinePrompt.sourcePlayerId === me.playerId || desc.includes(me.name);
+  }, [inlinePrompt, me, view.settings.haopaiAsWanjian]);
+
+  const inspectJudgeCard = (entry: JudgeCardEntry, ownerLabel: string) => {
+    onPlaySound('click');
+    const placer = view.players.find((p) => p.playerId === entry.sourcePlayerId);
+    const placerText = placer
+      ? `${placer.name}${placer.character ? `（${placer.character.name}）` : ''}`
+      : '未知玩家';
+    const card = entry.card;
+    const effectTitle = entry.asType === 'skill_nvshen' ? '女神' : '时光旅行';
+    setZoomItem({
+      title: `${effectTitle}（${card.suitSymbol}${card.rank} · 原牌：${card.name}）`,
+      subtitle: `${ownerLabel} · 放置者：${placerText}`,
+      image: getEffectiveCardImage(card, view.settings.haopaiAsWanjian),
+      desc:
+        entry.asType === 'skill_nvshen'
+          ? `由 ${placerText} 放置的延时技能【女神】：判定阶段判定不为红桃，跳过本回合出牌阶段。`
+          : `由 ${placerText} 放置的延时技能【时光旅行】：判定阶段判定为黑桃 2~9，受到 3 点无来源伤害，否则传给下家。`,
+      gameCard: card,
+    });
+  };
 
   // Auto-hide skill trigger toast banner
   useEffect(() => {
@@ -907,9 +971,9 @@ export function GameTable({
     return btns;
   }, [me, isMyPlayPhase, myHand.length, onActivateSkill, canUseShaNow]);
 
-  // Live Play-by-Play Narrator (latest 3 meaningful gameplay events)
+  // Live Play-by-Play Narrator (fixed snug 4 lines!)
   const liveNarrations = useMemo(() => {
-    return view.logs.slice(-3);
+    return view.logs.slice(-4);
   }, [view.logs]);
 
   const copyMatchLogs = async () => {
@@ -952,6 +1016,26 @@ export function GameTable({
             type="button"
             onClick={() => {
               onPlaySound('click');
+              setShowLogDrawer(false);
+              setShowChatDrawer((v) => !v);
+            }}
+            title="公屏聊天 & 丢鸡蛋互动"
+            className="relative flex h-8 w-8 sm:h-9 sm:w-auto items-center justify-center gap-1 rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 sm:px-2.5 text-xs font-bold text-[#fce8b2] hover:bg-[#52301b]"
+          >
+            <MessageCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            <span className="hidden md:inline">公屏</span>
+            {unreadChatCount > 0 && (
+              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#e03828] px-1 text-[9px] font-black text-white shadow">
+                {unreadChatCount > 9 ? '9+' : unreadChatCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onPlaySound('click');
+              setShowChatDrawer(false);
               setShowLogDrawer((v) => !v);
             }}
             title="完整战报日志"
@@ -1028,6 +1112,39 @@ export function GameTable({
           />
         </div>
       </header>
+
+      {/* ==================== URGENT MAGIC (魔法 / 驯龙记) FLOATING ALERT ==================== */}
+      <AnimatePresence>
+        {inlinePrompt?.type === 'respond_mofa' && (
+          <motion.div
+            key={`mofa-alert-${inlinePrompt.id}`}
+            initial={{ opacity: 0, y: -14, scale: 0.92 }}
+            animate={{ opacity: 1, y: 0, scale: [1, 1.025, 1] }}
+            exit={{ opacity: 0, y: -10, scale: 0.94 }}
+            transition={{ duration: 0.45 }}
+            className="pointer-events-none fixed left-1/2 top-14 z-30 w-[calc(100vw-1.5rem)] max-w-xl -translate-x-1/2"
+          >
+            <div
+              className={`flex flex-col items-center justify-center gap-0.5 rounded-2xl border-2 px-4 py-2 text-center shadow-[0_10px_32px_rgba(0,0,0,0.6)] ${
+                isMofaThreatToMe
+                  ? 'animate-pulse border-rose-300 bg-gradient-to-r from-[#881337]/96 via-[#7e22ce]/96 to-[#881337]/96 text-white'
+                  : 'border-purple-300 bg-[#3b1557]/95 text-purple-50'
+              }`}
+            >
+              <div className="text-xs sm:text-sm font-black tracking-wide">
+                {isMofaThreatToMe
+                  ? `🚨 危险预警！敌方技能即将对你生效：${inlinePrompt.triggerCardName ?? ''}`
+                  : `✨ 魔法抵消机会：${inlinePrompt.triggerCardName ?? ''}`}
+              </div>
+              <div className="text-[11px] font-bold text-[#ffe89e]">
+                {me?.character?.id === 'char_xunlongji'
+                  ? '🐉【驯龙记】被动生效中：点选任意一张手牌即可当【魔法】抵消，或点下方「不抵消（跳过）」'
+                  : '点选下方高亮的【魔法】牌即可抵消，不想用请点「不抵消（跳过）」'}
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* ==================== SKILL TRIGGER FLOATING BANNER ==================== */}
       <AnimatePresence>
@@ -1178,7 +1295,7 @@ export function GameTable({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          inspectGameCard(j.card, `${opp.name} 判定区`);
+                          inspectJudgeCard(j, `${opp.name} 判定区`);
                         }}
                         className="rounded border border-purple-400/60 bg-purple-950 px-1 py-0.5 text-purple-100 active:scale-95"
                       >
@@ -1582,7 +1699,7 @@ export function GameTable({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        inspectGameCard(j.card, '我的判定区');
+                        inspectJudgeCard(j, '我的判定区');
                       }}
                       className="rounded border border-purple-400/60 bg-purple-950 px-1.5 py-0.5 font-bold text-purple-200"
                     >
@@ -1695,6 +1812,7 @@ export function GameTable({
                   privateNote={privateNotes[opp.playerId]}
                   onSelect={() => toggleTargetSelection(opp.playerId)}
                   onInspectCard={(card, ownerName) => inspectGameCard(card, ownerName)}
+                  onInspectJudge={(entry, ownerName) => inspectJudgeCard(entry, ownerName)}
                   onRightClick={(e) => openPrivateNoteMenu(opp, e)}
                   onInspect={() => {
                     if (opp.character) {
@@ -1939,33 +2057,34 @@ export function GameTable({
         {/* 3. BOTTOM 2-BLOCK SPLIT DOCK: [Left: Live Narrator + Compact Self Box] | [Right: Action Bar + Silky Hand Fan] */}
         {me && (
           <section className="z-20 flex shrink-0 items-stretch gap-3">
-            {/* LEFT BLOCK: Always-Visible Live Narrator (top) + Compact Self Identity/HP/Equip Card (bottom) */}
-            <div className="flex w-[274px] xl:w-[318px] shrink-0 flex-col justify-between gap-2">
-              {/* Live Play-by-Play Narrator (never covered, right above your identity card!) */}
+            {/* LEFT BLOCK: Fixed Snug 4-Line Live Narrator + Compact Self Identity/HP/Equip Card */}
+            <div className="flex w-[274px] xl:w-[318px] shrink-0 flex-col justify-end gap-2">
+              {/* Fixed-height snug 4-line Play-by-Play Narrator (zero wasted top/bottom gap!) */}
               <button
                 type="button"
                 onClick={() => {
                   onPlaySound('click');
+                  setShowChatDrawer(false);
                   setShowLogDrawer(true);
                 }}
-                title="点击展开完整对局战报"
-                className="flex flex-1 flex-col justify-center rounded-2xl border border-[#f5cc68]/45 bg-[#231209]/92 px-3 py-2 text-left shadow-lg backdrop-blur-sm transition hover:border-[#ffd45c]"
+                title="点击展开整场完整对局战报"
+                className="flex shrink-0 flex-col rounded-2xl border border-[#f5cc68]/45 bg-[#231209]/92 px-3 py-2 text-left shadow-lg backdrop-blur-sm transition hover:border-[#ffd45c]"
               >
-                <div className="mb-1 flex items-center justify-between gap-1.5">
+                <div className="mb-1.5 flex items-center justify-between gap-1.5">
                   <span className="inline-flex items-center gap-1 rounded-full bg-[#cc3628]/90 px-2 py-0.5 text-[10px] font-black text-white">
                     <Mic className="h-3 w-3" />
                     旁白解说
                   </span>
-                  <span className="text-[10px] font-bold text-[#c7a16b]">点看战报</span>
+                  <span className="text-[10px] font-bold text-[#c7a16b]">完整战报 ({view.logs.length})</span>
                 </div>
-                <div className="space-y-0.5 text-[11px] xl:text-xs">
+                <div className="space-y-1 text-[11px] leading-[1.35] min-h-[4.6rem]">
                   {liveNarrations.map((evt, idx) => {
                     const isNewest = idx === liveNarrations.length - 1;
                     return (
                       <div
                         key={evt.id}
                         className={`truncate ${
-                          isNewest ? 'font-bold text-[#fff3cc]' : 'text-[10px] xl:text-[11px] text-[#cbb082]'
+                          isNewest ? 'font-bold text-[#fff3cc]' : 'text-[#cbb082]'
                         }`}
                         title={evt.text}
                       >
@@ -2119,8 +2238,8 @@ export function GameTable({
                       <button
                         key={i}
                         type="button"
-                        onClick={() => inspectGameCard(j.card, '我的判定区')}
-                        title="点击查看判定牌效果"
+                        onClick={() => inspectJudgeCard(j, '我的判定区')}
+                        title="点击查看判定牌效果与放置者"
                         className="rounded border border-purple-400/60 bg-purple-950 px-1.5 py-0.5 text-[10px] font-bold text-purple-200 hover:border-purple-300 hover:bg-purple-900"
                       >
                         ⚡{j.asType === 'skill_nvshen' ? '女神' : '时光旅行'}
@@ -2131,21 +2250,27 @@ export function GameTable({
               </motion.div>
             </div>
 
-            {/* RIGHT BLOCK: Click-Safe Action Strip (z-30, ZERO overlap!) + Silky Fanned Hand Cards */}
+            {/* RIGHT BLOCK: Click-Safe Action Strip (z-30, clean divider!) + Silky Fanned Hand Cards */}
             <div className="flex flex-1 min-w-0 flex-col justify-between rounded-t-3xl border-t-2 border-x border-[#e5b357]/60 bg-gradient-to-b from-[#331c10]/96 to-[#1f1008]/98 px-4 pt-2.5 pb-2 shadow-[0_-10px_30px_rgba(0,0,0,0.55)]">
-              {/* Inline Action / Prompt Control Strip (strictly z-30, never intercepted by hand cards!) */}
-              <div className="relative z-30 flex shrink-0 flex-wrap items-center justify-between gap-2 pb-1">
+              {/* Inline Action / Prompt Control Strip (strictly separated by bottom border, zero card overlap!) */}
+              <div className="relative z-30 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#e5b357]/20 pb-2">
                 {inlinePrompt ? (
                   <div
                     className={`flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border-2 px-3.5 py-2 ${
                       inlinePrompt.type === 'respond_mofa'
-                        ? 'border-purple-400 bg-[#331747] shadow-[0_0_20px_rgba(168,85,247,0.35)]'
+                        ? isMofaThreatToMe
+                          ? 'border-rose-400 bg-gradient-to-r from-[#5b102f] via-[#4a1463] to-[#5b102f] shadow-[0_0_26px_rgba(244,63,94,0.5)]'
+                          : 'border-purple-400 bg-[#331747] shadow-[0_0_20px_rgba(168,85,247,0.35)]'
                         : 'border-[#f5cc68] bg-[#522414]'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
                       <span className="text-xs sm:text-sm xl:text-base font-black text-[#fff0c2]">
-                        {inlinePrompt.type === 'respond_mofa' ? '✨ 魔法抵消询问：' : '⚡ '}
+                        {inlinePrompt.type === 'respond_mofa'
+                          ? isMofaThreatToMe
+                            ? '🚨 负面效果预警！'
+                            : '✨ 魔法抵消询问：'
+                          : '⚡ '}
                         {inlinePrompt.message}
                       </span>
                       <CountdownBar
@@ -2360,8 +2485,8 @@ export function GameTable({
                 )}
               </div>
 
-              {/* Fanned Hand Cards (NO negative margin overlap, NO layout-thrashing!) */}
-              <div className="ali-scroll relative z-10 flex flex-1 items-end overflow-x-auto overflow-y-hidden pb-1 pt-7 px-3">
+              {/* Fanned Hand Cards (generous pt-9 clearance below divider — lifted/hovered cards NEVER overlap top text row!) */}
+              <div className="ali-scroll relative z-10 flex flex-1 items-end overflow-x-auto overflow-y-hidden pb-1 pt-9 px-3">
                 <div className="mx-auto flex items-end -space-x-5 sm:-space-x-6 md:-space-x-7">
                   <AnimatePresence initial={false}>
                     {myHand.map((card, idx) => {
@@ -2369,15 +2494,15 @@ export function GameTable({
                       const isHinted = showPlayHints && hints.playableCardIds.includes(card.id);
                       const meta = getHandCardMeta(card);
                       const mid = (myHand.length - 1) / 2;
-                      const fanAngle = Math.max(-8, Math.min(8, (idx - mid) * 1.8));
-                      const fanOffsetY = Math.abs(idx - mid) * 1.8;
+                      const fanAngle = Math.max(-7, Math.min(7, (idx - mid) * 1.6));
+                      const fanOffsetY = Math.abs(idx - mid) * 1.6;
                       return (
                         <motion.div
                           key={card.id}
                           initial={{ opacity: 0, y: -115, scale: 0.62, rotate: -10 }}
                           animate={{
                             opacity: 1,
-                            y: isSel ? -18 : fanOffsetY,
+                            y: isSel ? -16 : fanOffsetY,
                             rotate: isSel ? 0 : fanAngle,
                             scale: 1,
                             zIndex: isSel ? 25 : idx + 1,
@@ -2390,7 +2515,7 @@ export function GameTable({
                             transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
                           }}
                           whileHover={
-                            meta.disabled ? undefined : { y: -20, rotate: 0, scale: 1.05, zIndex: 28 }
+                            meta.disabled ? undefined : { y: -16, rotate: 0, scale: 1.04, zIndex: 28 }
                           }
                           transition={{ type: 'spring', stiffness: 250, damping: 23 }}
                           className="shrink-0"
@@ -2716,6 +2841,18 @@ export function GameTable({
           onLeave={onLeave}
         />
       )}
+
+      {/* ==================== PUBLIC TABLE CHAT & INTERACTIVE PROP EFFECTS ==================== */}
+      <TableChatEffects messages={chatMessages} />
+      <TableChatDrawer
+        open={showChatDrawer}
+        messages={chatMessages}
+        viewerId={view.viewerId}
+        targets={view.players.map((p) => ({ playerId: p.playerId, name: p.name }))}
+        onClose={() => setShowChatDrawer(false)}
+        onSend={onSendChat}
+        onSound={() => onPlaySound('click')}
+      />
 
       {/* ==================== POST-GAME MATCH REVIEW / REPLAY MODAL ==================== */}
       <MatchReviewModal

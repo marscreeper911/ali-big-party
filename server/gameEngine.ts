@@ -350,13 +350,14 @@ export class GameEngine {
     const evt: TableEvent = {
       id: nextId('evt'),
       timestamp: Date.now(),
+      round: this.roundNumber,
       kind,
       text,
       ...extra,
     };
     this.logs.push(evt);
-    if (this.logs.length > 160) {
-      this.logs = this.logs.slice(-130);
+    if (this.logs.length > 3000) {
+      this.logs = this.logs.slice(-2500);
     }
     // Persist match transcript to disk (skip during fast unit tests)
     if (!this.fastTestMode) {
@@ -2935,7 +2936,7 @@ export class GameEngine {
         : null,
       actionDeadlineAt: this.actionDeadlineAt,
       actionDurationMs: this.actionDurationMs,
-      logs: this.logs.slice(-60),
+      logs: [...this.logs],
       peekedCards: rawPeeks.length > 0 ? rawPeeks : undefined,
       winner: this.winner,
       lastJudgeDisplay: this.lastJudgeDisplay,

@@ -458,19 +458,55 @@ export class RoomManager {
     return { ok: true, room };
   }
 
-  public returnToWaiting(roomCode: string, actorId: string): boolean {
+  public renamePlayer(roomCode: string, playerId: string, newName: string): boolean {
     const room = this.getRoom(roomCode);
     if (!room) return false;
+    const clean = newName.trim().slice(0, 14);
+    if (!clean) return false;
+    let changed = false;
+    const seat = room.seats.find((s) => s.playerId === playerId && !s.isAi);
+    if (seat) {
+      seat.name = clean;
+      changed = true;
+    }
+    const spec = room.spectators.find((s) => s.playerId === playerId);
+    if (spec) {
+      spec.name = clean;
+      changed = true;
+    }
+    if (room.engine) {
+      const ep = room.engine.getPlayer(playerId);
+      if (ep) {
+        ep.name = clean;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.onRoomBroadcast(room);
+      if (room.engine) this.onGameBroadcast(room);
+    }
+    return changed;
+  }
+
+  public returnToWaiting(roomCode: string, actorId: string): { ok: boolean; hostRematchInvite?: boolean; hostName?: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false };
     // Allow host anytime, OR any seated player once the match has already finished!
     const isHost = room.hostId === actorId;
     const isSeatedFinished =
       room.status === 'finished' && room.seats.some((s) => s.playerId === actorId);
-    if (!isHost && !isSeatedFinished) return false;
+    if (!isHost && !isSeatedFinished) return { ok: false };
+    const wasFinishedByHost = isHost && (room.status === 'finished' || room.engine?.phase === 'game_over');
+    const hostSeat = room.seats.find((s) => s.playerId === room.hostId);
     room.engine?.destroy();
     room.engine = null;
     room.status = 'waiting';
     this.onRoomBroadcast(room);
-    return true;
+    return {
+      ok: true,
+      hostRematchInvite: wasFinishedByHost,
+      hostName: hostSeat?.name ?? '房主',
+    };
   }
 
   private reindexSeats(room: ManagedRoom): void {

@@ -36,10 +36,14 @@ export function MatchReviewModal({ open, view, onClose, onSound }: MatchReviewMo
     }
 
     for (const evt of view.logs) {
-      const m = evt.text.match(/第\s*(\d+)\s*轮/);
-      if (m) {
-        const parsed = Number(m[1]);
-        if (parsed >= 1) curRound = parsed;
+      if (typeof evt.round === 'number' && evt.round >= 1) {
+        curRound = evt.round;
+      } else {
+        const m = evt.text.match(/第\s*(\d+)\s*轮/);
+        if (m) {
+          const parsed = Number(m[1]);
+          if (parsed >= 1) curRound = parsed;
+        }
       }
       if (!roundMap.has(curRound)) roundMap.set(curRound, []);
       roundMap.get(curRound)!.push(evt);

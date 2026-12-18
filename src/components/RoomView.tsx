@@ -5,10 +5,13 @@ import {
   Check,
   Copy,
   Crown,
+  Dices,
   Eye,
   Globe,
   LogOut,
+  MessageCircle,
   Play,
+  Send,
   Sparkles,
   Trash2,
   UserPlus,
@@ -17,13 +20,22 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { getRolesForPlayerCount } from '../../shared/cards';
-import type { RoomInfo, RoomSettings } from '../../shared/types';
+import { pickRandomFunName } from '../../shared/names';
+import type { ChatMessage, ChatPropType, RoomInfo, RoomSettings } from '../../shared/types';
 
 interface RoomViewProps {
   room: RoomInfo;
   playerId: string;
   errorMsg: string | null;
+  chatMessages: ChatMessage[];
   onUpdateSettings: (patch: Partial<RoomSettings>) => void;
+  onRename: (newName: string) => void;
+  onSendChat: (payload: {
+    kind: 'text' | 'quick' | 'throw';
+    text: string;
+    targetId?: string;
+    propType?: ChatPropType;
+  }) => void;
   onAddAi: () => void;
   onFillAi: () => void;
   onRemoveSeat: (targetId: string) => void;
@@ -43,7 +55,10 @@ export function RoomView({
   room,
   playerId,
   errorMsg,
+  chatMessages,
   onUpdateSettings,
+  onRename,
+  onSendChat,
   onAddAi,
   onFillAi,
   onRemoveSeat,
@@ -54,8 +69,27 @@ export function RoomView({
 }: RoomViewProps) {
   const isHost = room.hostId === playerId;
   const isSpectator = room.spectators?.some((s) => s.playerId === playerId) ?? false;
+  const mySeat = room.seats.find((s) => s.playerId === playerId);
+  const mySpec = room.spectators?.find((s) => s.playerId === playerId);
+  const serverMyName = mySeat?.name ?? mySpec?.name ?? '';
+  const [nameInput, setNameInput] = useState(serverMyName);
+  const [nameSavedFlash, setNameSavedFlash] = useState(false);
+  const [chatDraft, setChatDraft] = useState('');
   const [copiedType, setCopiedType] = useState<'public' | 'lan' | null>(null);
   const [netInfo, setNetInfo] = useState<NetworkInfo | null>(null);
+
+  useEffect(() => {
+    if (serverMyName) setNameInput(serverMyName);
+  }, [serverMyName]);
+
+  const commitRename = (next: string) => {
+    const clean = next.trim().slice(0, 14);
+    if (!clean) return;
+    setNameInput(clean);
+    onRename(clean);
+    setNameSavedFlash(true);
+    setTimeout(() => setNameSavedFlash(false), 1400);
+  };
 
   useEffect(() => {
     let active = true;
@@ -220,6 +254,47 @@ export function RoomView({
           </div>
         )}
 
+        {/* Inline Nickname Editor + Random Fun Name Dice (lets invite-link joiners rename immediately!) */}
+        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-[#d79c3a]/60 bg-[#fffaf0]/90 px-3.5 py-2.5">
+          <span className="text-xs font-black text-[#5a3518]">我的游戏昵称：</span>
+          <input
+            type="text"
+            maxLength={14}
+            value={nameInput}
+            onChange={(e) => setNameInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                onClickSound();
+                commitRename(nameInput);
+              }
+            }}
+            placeholder="输入你的昵称..."
+            className="min-w-[140px] flex-1 max-w-xs rounded-xl border-2 border-[#d8a449] bg-white px-3 py-1.5 text-xs sm:text-sm font-bold text-[#3a2618] outline-none focus:border-[#cc3628]"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              onClickSound();
+              commitRename(nameInput);
+            }}
+            className="ali-btn-gold rounded-xl px-3 py-1.5 text-xs font-black"
+          >
+            {nameSavedFlash ? '✓ 已改名' : '确认改名'}
+          </button>
+          <button
+            type="button"
+            title="随机换一个有趣好听的昵称"
+            onClick={() => {
+              onClickSound();
+              commitRename(pickRandomFunName(nameInput));
+            }}
+            className="inline-flex items-center gap-1 rounded-xl border-2 border-[#d8a449] bg-[#fff7e2] px-3 py-1.5 text-xs font-black text-[#5a3518] hover:bg-[#f4ddb0]"
+          >
+            <Dices className="h-3.5 w-3.5 text-[#cc3628]" />
+            随机昵称
+          </button>
+        </div>
+
         <div className="grid gap-5 md:grid-cols-5">
           {/* Left: Seats List */}
           <div className="md:col-span-3 space-y-2.5">
@@ -355,6 +430,57 @@ export function RoomView({
                   暂无观战者。未入座或开局后进入房间的好友将自动进入观战席实时观战。
                 </p>
               )}
+            </div>
+
+            {/* Waiting Room Compact Public Chat */}
+            <div className="mt-3 rounded-2xl border border-[#d79c3a]/50 bg-[#fffaf0]/85 p-3">
+              <div className="mb-1.5 flex items-center gap-1.5 text-xs font-black text-[#5a3518]">
+                <MessageCircle className="h-3.5 w-3.5 text-[#cc3628]" />
+                房间公屏聊天
+              </div>
+              <div className="ali-scroll mb-2 max-h-24 space-y-1 overflow-y-auto pr-1 text-[11px]">
+                {chatMessages.length === 0 ? (
+                  <div className="text-[#9e7a52]">开局前可以先聊聊，催催房主开局！</div>
+                ) : (
+                  chatMessages.slice(-15).map((m) => (
+                    <div key={m.id} className="text-[#4a301a]">
+                      <strong className="text-[#b8451e]">{m.senderName}：</strong>
+                      <span>{m.text}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={chatDraft}
+                  onChange={(e) => setChatDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && chatDraft.trim()) {
+                      onClickSound();
+                      onSendChat({ kind: 'text', text: chatDraft.trim() });
+                      setChatDraft('');
+                    }
+                  }}
+                  placeholder="说点什么..."
+                  className="min-w-0 flex-1 rounded-lg border border-[#d79c3a]/70 bg-white px-2.5 py-1 text-xs text-[#3a2618] outline-none focus:border-[#cc3628]"
+                />
+                <button
+                  type="button"
+                  disabled={!chatDraft.trim()}
+                  onClick={() => {
+                    if (!chatDraft.trim()) return;
+                    onClickSound();
+                    onSendChat({ kind: 'text', text: chatDraft.trim() });
+                    setChatDraft('');
+                  }}
+                  className="ali-btn-gold flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-black disabled:opacity-45"
+                >
+                  <Send className="h-3 w-3" />
+                  发送
+                </button>
+              </div>
             </div>
           </div>
 

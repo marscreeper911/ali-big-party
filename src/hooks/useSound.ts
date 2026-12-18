@@ -437,8 +437,8 @@ const BGM_URL = '/assets/audio/ali_dream_city_bgm.mp3';
 
 class StorybookBgmPlayer {
   private audio: HTMLAudioElement | null = null;
-  private enabled = true;
-  private volume = 0.36;
+  private enabled = false;
+  private volume = 0.14;
   private userUnlocked = false;
 
   private ensureAudio(): HTMLAudioElement | null {
@@ -510,19 +510,20 @@ export function useSound() {
 
   const [bgmEnabled, setBgmEnabledState] = useState<boolean>(() => {
     try {
-      const saved = localStorage.getItem('ali_bgm_enabled');
-      return saved === null ? true : saved === 'true';
+      // Default OFF per user preference; gentle ambient BGM can be turned on anytime
+      const saved = localStorage.getItem('ali_bgm_enabled_v2');
+      return saved === null ? false : saved === 'true';
     } catch {
-      return true;
+      return false;
     }
   });
 
   const [bgmVolume, setBgmVolumeState] = useState<number>(() => {
     try {
-      const saved = localStorage.getItem('ali_bgm_volume');
-      return saved === null ? 0.36 : Number(saved);
+      const saved = localStorage.getItem('ali_bgm_volume_v2');
+      return saved === null ? 0.14 : Number(saved);
     } catch {
-      return 0.36;
+      return 0.14;
     }
   });
 
@@ -577,7 +578,7 @@ export function useSound() {
     bgmPlayer.unlockAndStart();
     bgmPlayer.setEnabled(v);
     try {
-      localStorage.setItem('ali_bgm_enabled', String(v));
+      localStorage.setItem('ali_bgm_enabled_v2', String(v));
     } catch {}
   }, []);
 
@@ -586,7 +587,7 @@ export function useSound() {
     bgmPlayer.unlockAndStart();
     bgmPlayer.setVolume(v);
     try {
-      localStorage.setItem('ali_bgm_volume', String(v));
+      localStorage.setItem('ali_bgm_volume_v2', String(v));
     } catch {}
   }, []);
 

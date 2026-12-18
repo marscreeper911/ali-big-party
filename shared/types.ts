@@ -167,6 +167,7 @@ export interface PendingPrompt {
 export interface TableEvent {
   id: string;
   timestamp: number;
+  round?: number;
   kind:
     | 'system'
     | 'play_card'
@@ -185,6 +186,27 @@ export interface TableEvent {
   card?: GameCardInstance;
   amount?: number;
   text: string;
+}
+
+export type ChatPropType = 'egg' | 'tomato' | 'flower' | 'hurry';
+
+export interface ChatMessage {
+  id: string;
+  roomCode: string;
+  senderId: string;
+  senderName: string;
+  kind: 'text' | 'quick' | 'throw';
+  text: string;
+  targetId?: string;
+  targetName?: string;
+  propType?: ChatPropType;
+  timestamp: number;
+}
+
+export interface RematchInvite {
+  roomCode: string;
+  hostName: string;
+  timestamp: number;
 }
 
 export interface PeekedCardInfo {

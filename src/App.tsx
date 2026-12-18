@@ -1,3 +1,5 @@
+import { AnimatePresence, motion } from 'framer-motion';
+import { Home, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AudioControl } from './components/AudioControl';
 import { CardCodexModal } from './components/CardCodexModal';
@@ -112,13 +114,18 @@ export default function App() {
           onBackToRoom={socket.backToLobbyRoom}
           onLeave={socket.leaveRoom}
           onToggleAiTakeover={socket.toggleAiTakeover}
+          chatMessages={socket.chatMessages}
+          onSendChat={socket.sendChat}
         />
       ) : socket.room ? (
         <RoomView
           room={socket.room}
           playerId={socket.playerId}
           errorMsg={socket.errorMsg}
+          chatMessages={socket.chatMessages}
           onUpdateSettings={socket.updateSettings}
+          onRename={socket.renamePlayer}
+          onSendChat={socket.sendChat}
           onAddAi={socket.addAi}
           onFillAi={socket.fillAi}
           onRemoveSeat={socket.removeSeat}
@@ -201,6 +208,53 @@ export default function App() {
           socket.leaveRoom();
         }}
       />
+
+      {/* Host Rematch Invite Modal (shown to non-host players when host returns to room after a match!) */}
+      <AnimatePresence>
+        {socket.rematchInvite && (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9 }}
+              className="ali-parchment w-full max-w-sm rounded-3xl p-6 text-center text-[#3a2618]"
+            >
+              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#cc3628] text-white shadow-md">
+                <RotateCcw className="h-6 w-6" />
+              </div>
+              <h3 className="font-storybook text-2xl text-[#4a2612]">房主邀请再来一把！</h3>
+              <p className="mt-2 text-xs sm:text-sm leading-relaxed text-[#6e4b2c]">
+                房主 <strong className="text-[#cc3628]">{socket.rematchInvite.hostName}</strong> 已回到房间{' '}
+                <strong>{socket.rematchInvite.roomCode}</strong> 准备开启新一局，是否留在座位上继续一起玩？
+              </p>
+              <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.play('click');
+                    socket.dismissRematchInvite();
+                  }}
+                  className="ali-btn-primary flex items-center justify-center gap-1.5 rounded-xl px-5 py-2.5 text-xs sm:text-sm font-black"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  再来一把！留在备战席
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.play('click');
+                    socket.leaveRoom();
+                  }}
+                  className="flex items-center justify-center gap-1.5 rounded-xl border-2 border-[#c99542] bg-[#fffaf0] px-4 py-2.5 text-xs sm:text-sm font-bold text-[#5a3518] hover:bg-[#f2dbb1]"
+                >
+                  <Home className="h-4 w-4" />
+                  不来了，返回大厅
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -50,6 +50,10 @@ async function runSimulation(
   assert.equal(view.players.length, playerCount);
   assert.ok(stateUpdates > 10, 'Engine emitted state updates');
 
+  // Verify full match logs are preserved (NOT truncated to 60!)
+  assert.equal(view.logs.length, engine.logs.length, 'GameView must preserve full match logs for review');
+  assert.ok(view.logs.every((l) => typeof l.round === 'number'), 'Every log event must carry its round number');
+
   // Verify total cards conserved (draw + discard + hands + equips + judges === 108)
   let totalCards = engine.drawPile.length + engine.discardPile.length;
   for (const p of engine.players) {
@@ -125,11 +129,21 @@ async function main() {
   assert.equal(r3.spectators.length, 0);
 
   // Test non-host returning to waiting room after match ends (keeps seat, NEVER stuck in spectator!)
+  // (Note: host transferred to human_2 when human_1 briefly left above, so human_1 is currently non-host!)
   r1.status = 'finished';
-  const nonHostReturned = rm.returnToWaiting(r1.roomCode, 'human_2');
-  assert.equal(nonHostReturned, true, 'Seated non-host must be able to return to waiting room after match ends');
+  const nonHostReturned = rm.returnToWaiting(r1.roomCode, 'human_1');
+  assert.equal(nonHostReturned.ok, true, 'Seated non-host must be able to return to waiting room after match ends');
+  assert.equal(nonHostReturned.hostRematchInvite, false, 'Non-host return should not trigger host rematch invite');
   assert.equal(r1.status, 'waiting');
-  assert.ok(r1.seats.some((s) => s.playerId === 'human_2'), 'Non-host must remain in player seats');
+  assert.ok(r1.seats.some((s) => s.playerId === 'human_1'), 'Non-host must remain in player seats');
+
+  // Test host returning to waiting from finished match triggers rematch invite + inline rename works!
+  r1.status = 'finished';
+  const hostReturned = rm.returnToWaiting(r1.roomCode, 'human_2');
+  assert.equal(hostReturned.ok, true);
+  assert.equal(hostReturned.hostRematchInvite, true, 'Host returning from finished match must trigger rematch invite');
+  assert.equal(rm.renamePlayer(r1.roomCode, 'human_1', '梦之城干饭王'), true, 'Players must be able to rename in room');
+  assert.equal(r1.seats.find((s) => s.playerId === 'human_1')?.name, '梦之城干饭王');
 
   // Room 2: solo human vs 3 AIs leaves -> abandoned room destroyed cleanly!
   rm.startGame(r2.roomCode, 'human_solo');

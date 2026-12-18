@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
+import { pickRandomFunName } from '../../shared/names';
 import type {
   ActivateSkillAction,
+  ChatMessage,
+  ChatPropType,
   GameView,
   PlayCardAction,
+  RematchInvite,
   RespondPromptAction,
   RoomInfo,
   RoomSettings,
@@ -27,11 +31,11 @@ function getSavedPlayerName(): string {
   try {
     const saved = localStorage.getItem('ali_player_name')?.trim();
     if (saved) return saved;
-    const def = `阿狸伙伴${Math.floor(10 + Math.random() * 89)}`;
+    const def = pickRandomFunName();
     localStorage.setItem('ali_player_name', def);
     return def;
   } catch {
-    return '阿狸旅人';
+    return pickRandomFunName();
   }
 }
 
@@ -56,6 +60,8 @@ export function useGameSocket() {
   const [room, setRoom] = useState<RoomInfo | null>(null);
   const [gameView, setGameView] = useState<GameView | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [rematchInvite, setRematchInvite] = useState<RematchInvite | null>(null);
 
   const activeRoomRef = useRef<{ roomCode: string; playerName: string } | null>(null);
 
@@ -136,6 +142,14 @@ export function useGameSocket() {
       setGameView(view);
     });
 
+    socket.on('room:chat_msg', (msg: ChatMessage) => {
+      setChatMessages((prev) => [...prev.slice(-119), msg]);
+    });
+
+    socket.on('room:rematch_invite', (invite: RematchInvite) => {
+      setRematchInvite(invite);
+    });
+
     return () => {
       socket.disconnect();
     };
@@ -201,6 +215,39 @@ export function useGameSocket() {
     [room]
   );
 
+  const renamePlayer = useCallback(
+    (newName: string) => {
+      const clean = newName.trim().slice(0, 14);
+      if (!clean) return;
+      try {
+        localStorage.setItem('ali_player_name', clean);
+      } catch {}
+      if (activeRoomRef.current) {
+        activeRoomRef.current = { ...activeRoomRef.current, playerName: clean };
+      }
+      if (!room) return;
+      socketRef.current?.emit('room:rename', { roomCode: room.roomCode, name: clean });
+    },
+    [room]
+  );
+
+  const sendChat = useCallback(
+    (payload: {
+      kind: 'text' | 'quick' | 'throw';
+      text: string;
+      targetId?: string;
+      propType?: ChatPropType;
+    }) => {
+      if (!room) return;
+      socketRef.current?.emit('room:chat', { roomCode: room.roomCode, ...payload });
+    },
+    [room]
+  );
+
+  const dismissRematchInvite = useCallback(() => {
+    setRematchInvite(null);
+  }, []);
+
   const leaveRoom = useCallback(() => {
     if (room) {
       if (room.status === 'playing') {
@@ -215,6 +262,8 @@ export function useGameSocket() {
     persistActiveRoom(null);
     setRoom(null);
     setGameView(null);
+    setChatMessages([]);
+    setRematchInvite(null);
   }, [room, playerId, persistActiveRoom]);
 
   const toggleAiTakeover = useCallback(
@@ -319,10 +368,15 @@ export function useGameSocket() {
     room,
     gameView,
     errorMsg,
+    chatMessages,
+    rematchInvite,
+    dismissRematchInvite,
     setErrorMsg,
     createRoom,
     joinRoom,
     switchSpectator,
+    renamePlayer,
+    sendChat,
     leaveRoom,
     toggleAiTakeover,
     updateSettings,

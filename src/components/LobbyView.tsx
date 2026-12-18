@@ -3,6 +3,7 @@ import {
   BookMarked,
   BookOpen,
   Bot,
+  Dices,
   DoorOpen,
   Eye,
   GraduationCap,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { CARD_BACKS, RULEBOOK_PAGES } from '../../shared/cards';
+import { pickRandomFunName } from '../../shared/names';
 import type { RoomSettings } from '../../shared/types';
 
 interface LobbyViewProps {
@@ -55,9 +57,13 @@ export function LobbyView({
 }: LobbyViewProps) {
   const [playerName, setPlayerName] = useState<string>(() => {
     try {
-      return localStorage.getItem('ali_player_name') || '阿狸旅人';
+      const saved = localStorage.getItem('ali_player_name')?.trim();
+      if (saved) return saved;
+      const fresh = pickRandomFunName();
+      localStorage.setItem('ali_player_name', fresh);
+      return fresh;
     } catch {
-      return '阿狸旅人';
+      return pickRandomFunName();
     }
   });
   const [joinCode, setJoinCode] = useState(initialRoomCode);
@@ -258,7 +264,7 @@ export function LobbyView({
         {/* Nickname + Rulebook + Card Codex + Beginner Tutorial Strip */}
         <div className="ali-parchment mb-4 flex w-full min-w-0 flex-col gap-3 rounded-2xl p-3.5 sm:p-4 xl:p-5 box-border">
           <div className="flex w-full min-w-0 flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex w-full min-w-0 flex-1 items-center gap-2.5">
+            <div className="flex w-full min-w-0 flex-1 items-center gap-2">
               <label className="shrink-0 text-xs sm:text-sm xl:text-base font-bold text-[#5a3518]">
                 你的昵称
               </label>
@@ -270,6 +276,18 @@ export function LobbyView({
                 placeholder="输入昵称..."
                 className="min-w-0 flex-1 rounded-xl border-2 border-[#d8a449] bg-[#fffcf4] px-3 py-2 text-sm xl:text-base font-bold text-[#3a2618] outline-none transition focus:border-[#cc3628]"
               />
+              <button
+                type="button"
+                title="随机换一个有趣昵称"
+                onClick={() => {
+                  onClickSound();
+                  saveName(pickRandomFunName(playerName));
+                }}
+                className="flex shrink-0 items-center gap-1 rounded-xl border-2 border-[#d8a449] bg-[#fff7e2] px-2.5 py-2 text-xs font-black text-[#5a3518] shadow-xs transition hover:bg-[#f4ddb0]"
+              >
+                <Dices className="h-4 w-4 text-[#cc3628]" />
+                <span className="hidden sm:inline">随机</span>
+              </button>
             </div>
 
             <div className="grid grid-cols-3 gap-2 lg:flex lg:shrink-0">

@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion';
 import { Bot, Lock, Shield, Swords, Zap } from 'lucide-react';
 import { CARD_BACKS, ROLES } from '../../shared/cards';
-import type { GameCardInstance, PlayerPublicView } from '../../shared/types';
+import type { GameCardInstance, JudgeCardEntry, PlayerPublicView } from '../../shared/types';
 import { HpCardStack } from './HpCardStack';
 
 export interface PrivatePlayerNote {
@@ -21,6 +21,7 @@ interface PlayerSeatProps {
   onSelect: () => void;
   onInspect: () => void;
   onInspectCard?: (card: GameCardInstance, ownerName: string) => void;
+  onInspectJudge?: (entry: JudgeCardEntry, ownerName: string) => void;
   onRightClick?: (e: React.MouseEvent) => void;
   compact?: boolean;
 }
@@ -53,6 +54,7 @@ export function PlayerSeat({
   onSelect,
   onInspect,
   onInspectCard,
+  onInspectJudge,
   onRightClick,
   compact = false,
 }: PlayerSeatProps) {
@@ -258,10 +260,14 @@ export function PlayerSeat({
             <button
               key={i}
               type="button"
-              title="点击查看判定牌详情"
+              title="点击查看判定牌详情与放置者"
               onClick={(e) => {
                 e.stopPropagation();
-                onInspectCard?.(j.card, `${player.name} 判定区`);
+                if (onInspectJudge) {
+                  onInspectJudge(j, `${player.name} 判定区`);
+                } else {
+                  onInspectCard?.(j.card, `${player.name} 判定区`);
+                }
               }}
               className="inline-flex items-center gap-0.5 rounded bg-purple-950/90 border border-purple-400/60 px-1.5 py-0.5 text-[9px] xl:text-[10px] font-bold text-purple-100 transition hover:scale-105 hover:border-purple-200"
             >

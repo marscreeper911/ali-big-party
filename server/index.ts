@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
 import type {
   ActivateSkillAction,
+  ChatMessage,
+  ChatPropType,
   PlayCardAction,
   RespondPromptAction,
   RoomSettings,
@@ -88,9 +90,10 @@ const io = new Server(httpServer, {
   pingTimeout: 30000,
 });
 
-// Track playerId <-> socketId mapping
+// Track playerId <-> socketId mapping & light chat rate limit
 const playerSockets = new Map<string, string>();
 const socketToPlayer = new Map<string, { playerId: string; roomCode: string | null }>();
+const lastChatAt = new Map<string, number>();
 
 function broadcastRoom(room: ManagedRoom): void {
   const info = roomManager.toRoomInfo(room);
@@ -184,6 +187,56 @@ io.on('connection', (socket) => {
     roomManager.switchRoleSeat(payload.roomCode, meta.playerId, payload.toSpectator);
   });
 
+  socket.on('room:rename', (payload: { roomCode: string; name: string }) => {
+    const meta = socketToPlayer.get(socket.id);
+    if (!meta) return;
+    roomManager.renamePlayer(payload.roomCode, meta.playerId, payload.name);
+  });
+
+  socket.on(
+    'room:chat',
+    (payload: {
+      roomCode: string;
+      kind: 'text' | 'quick' | 'throw';
+      text: string;
+      targetId?: string;
+      propType?: ChatPropType;
+    }) => {
+      const meta = socketToPlayer.get(socket.id);
+      if (!meta) return;
+      const room = roomManager.getRoom(payload.roomCode);
+      if (!room) return;
+      const now = Date.now();
+      const prev = lastChatAt.get(meta.playerId) ?? 0;
+      if (now - prev < 500) return;
+      lastChatAt.set(meta.playerId, now);
+
+      const senderSeat = room.seats.find((s) => s.playerId === meta.playerId);
+      const senderSpec = room.spectators.find((s) => s.playerId === meta.playerId);
+      const senderName = senderSeat?.name ?? senderSpec?.name ?? '阿狸玩家';
+      const targetSeat = payload.targetId
+        ? room.seats.find((s) => s.playerId === payload.targetId)
+        : undefined;
+
+      const cleanText = String(payload.text ?? '').trim().slice(0, 80);
+      if (!cleanText && payload.kind !== 'throw') return;
+
+      const msg: ChatMessage = {
+        id: `chat_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        roomCode: room.roomCode,
+        senderId: meta.playerId,
+        senderName,
+        kind: payload.kind,
+        text: cleanText,
+        targetId: targetSeat?.playerId,
+        targetName: targetSeat?.name,
+        propType: payload.propType,
+        timestamp: now,
+      };
+      io.to(room.roomCode).emit('room:chat_msg', msg);
+    }
+  );
+
   socket.on('room:update_settings', (payload: { roomCode: string; settings: Partial<RoomSettings> }) => {
     const meta = socketToPlayer.get(socket.id);
     if (!meta) return;
@@ -242,7 +295,15 @@ io.on('connection', (socket) => {
   socket.on('room:back_to_lobby', (payload: { roomCode: string }) => {
     const meta = socketToPlayer.get(socket.id);
     if (!meta) return;
-    roomManager.returnToWaiting(payload.roomCode, meta.playerId);
+    const res = roomManager.returnToWaiting(payload.roomCode, meta.playerId);
+    if (res.ok && res.hostRematchInvite) {
+      // Send a friendly "Host invites you for another round!" popup to all other players in this room
+      socket.to(payload.roomCode.toUpperCase()).emit('room:rematch_invite', {
+        roomCode: payload.roomCode.toUpperCase(),
+        hostName: res.hostName ?? '房主',
+        timestamp: Date.now(),
+      });
+    }
   });
 
   // ==================== GAME ACTIONS ====================
