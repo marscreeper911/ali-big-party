@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.4.0';
+export const APP_VERSION = 'v1.4.1';
 
 export interface ChangelogEntry {
   version: string;
@@ -8,6 +8,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v1.4.1',
+    date: '2026-12-18',
+    title: '手机端交互与视觉细节全面打磨',
+    highlights: [
+      '手机端支持长按任意对手卡片呼出快捷互动菜单（丢鸡蛋 / 砸番茄 / 送鲜花 / 催出牌 + 仅自己可见身份猜测标记）',
+      '将手机端「丢道具 → 选择对象」从系统原生暗色下拉框改为绘本风圆角标签点选，画风高度统一',
+      '修复手机端装备栏超出时出现原生白色横向滚动条的问题，改为紧凑自动换行排版',
+      '彻底修复互动通知气泡因界面刷新重置定时器而不自动消失的问题（现固定 2.8 秒轻盈淡出）',
+    ],
+  },
   {
     version: 'v1.4.0',
     date: '2026-12-18',

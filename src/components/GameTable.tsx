@@ -346,8 +346,37 @@ export function GameTable({
     setNoteMenu({
       playerId: opp.playerId,
       playerName: opp.name,
-      x: Math.min(e.clientX, vw - 290),
-      y: Math.min(e.clientY, vh - 260),
+      x: Math.min(e.clientX, vw - 310),
+      y: Math.min(e.clientY, vh - 340),
+    });
+  };
+
+  // Mobile touch long-press (450ms) to open the exact same interact/mark menu!
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressTriggeredRef = useRef(false);
+  const touchStartPosRef = useRef<{ x: number; y: number } | null>(null);
+
+  const cancelMobileLongPress = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const openMobileNoteMenu = (opp: PlayerPublicView) => {
+    onPlaySound('click');
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(18);
+      } catch {}
+    }
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 360;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 740;
+    setNoteMenu({
+      playerId: opp.playerId,
+      playerName: opp.name,
+      x: Math.max(12, Math.round((vw - 304) / 2)),
+      y: Math.max(24, Math.round((vh - 340) / 2)),
     });
   };
 
@@ -994,13 +1023,13 @@ export function GameTable({
   return (
     <div className="ali-table-bg relative flex h-dvh w-full flex-col overflow-hidden text-[#fff5df]">
       {/* ==================== TOP HEADER BAR ==================== */}
-      <header className="z-20 flex shrink-0 items-center justify-between gap-1.5 sm:gap-2 border-b border-[#e5b357]/30 bg-[#23130a]/85 px-2 py-1.5 sm:px-4 sm:py-2 backdrop-blur-md">
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+      <header className="z-20 flex w-full max-w-full shrink-0 items-center justify-between gap-1 sm:gap-2 overflow-hidden border-b border-[#e5b357]/30 bg-[#23130a]/85 px-1.5 py-1.5 sm:px-4 sm:py-2 backdrop-blur-md">
+        <div className="flex items-center gap-1 sm:gap-2 min-w-0 flex-1">
           <span className="font-storybook hidden md:inline text-lg text-[#f7cf73]">阿狸大聚会</span>
           <span className="hidden sm:inline rounded-lg border border-[#f5cc68]/50 bg-[#3d2314] px-2 py-0.5 text-[11px] font-black text-[#fce19c]">
             房间 {view.roomCode}
           </span>
-          <span className="truncate rounded-lg bg-[#cc3628]/90 px-2 sm:px-2.5 py-0.5 text-[10px] sm:text-xs font-bold text-white shadow">
+          <span className="truncate rounded-lg bg-[#cc3628]/90 px-1.5 sm:px-2.5 py-0.5 text-[10px] sm:text-xs font-bold text-white shadow">
             第{view.roundNumber}轮·{currentActor?.name ?? ''}·{PHASE_LABELS[view.phase] ?? view.phase}
           </span>
           {(view.spectatorCount ?? 0) > 0 && (
@@ -1020,7 +1049,7 @@ export function GameTable({
               setShowChatDrawer((v) => !v);
             }}
             title="公屏聊天 & 丢鸡蛋互动"
-            className="relative flex h-8 w-8 sm:h-9 sm:w-auto items-center justify-center gap-1 rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 sm:px-2.5 text-xs font-bold text-[#fce8b2] hover:bg-[#52301b]"
+            className="relative flex h-7 w-7 sm:h-9 sm:w-auto items-center justify-center gap-1 rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 sm:px-2.5 text-xs font-bold text-[#fce8b2] hover:bg-[#52301b]"
           >
             <MessageCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             <span className="hidden md:inline">公屏</span>
@@ -1039,7 +1068,7 @@ export function GameTable({
               setShowLogDrawer((v) => !v);
             }}
             title="完整战报日志"
-            className="flex h-8 w-8 sm:h-9 sm:w-auto items-center justify-center gap-1 rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 sm:px-2.5 text-xs font-bold text-[#fce8b2] hover:bg-[#52301b]"
+            className="flex h-7 w-7 sm:h-9 sm:w-auto items-center justify-center gap-1 rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 sm:px-2.5 text-xs font-bold text-[#fce8b2] hover:bg-[#52301b]"
           >
             <ScrollText className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             <span className="hidden md:inline">战报</span>
@@ -1052,7 +1081,7 @@ export function GameTable({
               onOpenRulebook();
             }}
             title="翻阅官方玩法说明书"
-            className="flex h-8 w-8 sm:h-9 sm:w-auto items-center justify-center gap-1 rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 sm:px-2.5 text-xs font-bold text-[#fce8b2] hover:bg-[#52301b]"
+            className="flex h-7 w-7 sm:h-9 sm:w-auto items-center justify-center gap-1 rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 sm:px-2.5 text-xs font-bold text-[#fce8b2] hover:bg-[#52301b]"
           >
             <BookOpen className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             <span className="hidden sm:inline">说明书</span>
@@ -1065,7 +1094,7 @@ export function GameTable({
               onOpenCodex();
             }}
             title="查看 162 张全牌卡片册（可搜索）"
-            className="flex h-8 w-8 sm:h-9 sm:w-auto items-center justify-center gap-1 rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 sm:px-2.5 text-xs font-bold text-[#fce8b2] hover:bg-[#52301b]"
+            className="flex h-7 w-7 sm:h-9 sm:w-auto items-center justify-center gap-1 rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 sm:px-2.5 text-xs font-bold text-[#fce8b2] hover:bg-[#52301b]"
           >
             <BookMarked className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             <span className="hidden sm:inline">卡片册</span>
@@ -1078,7 +1107,7 @@ export function GameTable({
               onOpenSettings();
             }}
             title="对局设置（提示 / 托管 / 退出）"
-            className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 text-[#fce8b2] hover:bg-[#52301b]"
+            className="flex h-7 w-7 sm:h-9 sm:w-9 items-center justify-center rounded-full border border-[#f5cc68]/60 bg-[#3a2315]/85 text-[#fce8b2] hover:bg-[#52301b]"
           >
             <Settings className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
           </button>
@@ -1094,7 +1123,7 @@ export function GameTable({
               }
             }}
             title="退出对局返回大厅"
-            className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full border border-rose-400/60 bg-rose-950/80 text-rose-100 hover:bg-rose-900"
+            className="flex h-7 w-7 sm:h-9 sm:w-9 items-center justify-center rounded-full border border-rose-400/60 bg-rose-950/80 text-rose-100 hover:bg-rose-900"
           >
             <LogOut className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
           </button>
@@ -1176,32 +1205,61 @@ export function GameTable({
 
       {/* ==================== MAIN TABLETOP AREA ==================== */}
       {/* ---------- A. DEDICATED MOBILE PORTRAIT LAYOUT (< 768px) ---------- */}
-      <main className="relative flex flex-1 min-h-0 flex-col justify-between overflow-hidden px-2 py-1.5 md:hidden">
-        {/* M1. Compact Swipeable Opponents Strip */}
-        <section className="ali-scroll z-10 flex shrink-0 items-stretch gap-2 overflow-x-auto pb-1 snap-x">
+      <main className="relative flex w-full max-w-full flex-1 min-h-0 min-w-0 flex-col justify-between overflow-hidden px-2 py-1.5 md:hidden">
+        {/* M1. Compact Swipeable Opponents Strip (clean touch-swipe, zero native scrollbar!) */}
+        <section className="no-scrollbar z-10 flex w-full max-w-full min-w-0 shrink-0 items-stretch gap-2 overflow-x-auto pb-1 snap-x">
           {opponents.map((opp) => {
             const dist = me ? calcDistance(view.players, me.playerId, opp.playerId) : 1;
             const isSelectable = targetConfig.validIds.has(opp.playerId);
             const isSelected = selectedTargetIds.includes(opp.playerId);
             const roleInfo = opp.role ? ROLES[opp.role] : null;
             const oppHpImg = HP_CARD_IMAGES[Math.max(0, Math.min(5, opp.hp))] ?? HP_CARD_IMAGES[0];
+            const oppNote = privateNotes[opp.playerId];
             return (
               <div
                 key={opp.playerId}
                 data-player-id={opp.playerId}
+                onTouchStart={(e) => {
+                  const t = e.touches[0];
+                  touchStartPosRef.current = t ? { x: t.clientX, y: t.clientY } : null;
+                  longPressTriggeredRef.current = false;
+                  cancelMobileLongPress();
+                  longPressTimerRef.current = setTimeout(() => {
+                    longPressTriggeredRef.current = true;
+                    openMobileNoteMenu(opp);
+                  }, 450);
+                }}
+                onTouchMove={(e) => {
+                  const t = e.touches[0];
+                  const st = touchStartPosRef.current;
+                  if (t && st && Math.hypot(t.clientX - st.x, t.clientY - st.y) > 8) {
+                    cancelMobileLongPress();
+                  }
+                }}
+                onTouchEnd={cancelMobileLongPress}
+                onTouchCancel={cancelMobileLongPress}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  cancelMobileLongPress();
+                  openMobileNoteMenu(opp);
+                }}
                 onClick={() => {
+                  if (longPressTriggeredRef.current) {
+                    longPressTriggeredRef.current = false;
+                    return;
+                  }
                   if (isSelectable) toggleTargetSelection(opp.playerId);
                   else if (opp.character) {
                     onPlaySound('click');
                     setZoomItem({
                       title: `${opp.name} · ${opp.character.name}`,
-                      subtitle: `体力 ${opp.hp}/${opp.maxHp} · 距离 ${dist >= 99 ? '—' : dist} · 手牌 ${opp.handCount}`,
+                      subtitle: `体力 ${opp.hp}/${opp.maxHp} · 距离 ${dist >= 99 ? '—' : dist} · 手牌 ${opp.handCount} · 长按可互动/标记`,
                       image: opp.character.frontImage,
                       desc: opp.character.skillDescription,
                     });
                   }
                 }}
-                className={`snap-start relative flex w-[154px] shrink-0 flex-col rounded-xl border-2 p-1.5 select-none transition ${
+                className={`snap-start relative flex w-[158px] shrink-0 flex-col rounded-xl border-2 p-1.5 select-none transition ${
                   !opp.alive
                     ? 'border-stone-600/60 bg-stone-900/75 opacity-60 grayscale'
                     : isSelected
@@ -1249,8 +1307,27 @@ export function GameTable({
                   </div>
                 </div>
 
+                {oppNote && (oppNote.tags.length > 0 || oppNote.customText.trim()) && (
+                  <div className="mt-1 flex flex-wrap items-center gap-0.5 text-[8px]">
+                    <Lock className="h-2.5 w-2.5 shrink-0 text-[#f7cf73]" />
+                    {oppNote.tags.slice(0, 2).map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded border border-amber-400/60 bg-amber-950/90 px-1 py-0.5 font-black text-amber-100 leading-none"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                    {oppNote.customText.trim() && (
+                      <span className="max-w-[96px] truncate rounded bg-[#1d1109] px-1 py-0.5 font-bold text-[#ffe6a6] leading-none">
+                        {oppNote.customText.trim()}
+                      </span>
+                    )}
+                  </div>
+                )}
+
                 {(Object.values(opp.equipment).some(Boolean) || opp.judgeZone.length > 0) && (
-                  <div className="mt-1 flex gap-1 overflow-x-auto text-[9px] whitespace-nowrap">
+                  <div className="mt-1 flex flex-wrap gap-1 text-[9px]">
                     {opp.equipment.weapon && (
                       <button
                         type="button"
@@ -1643,7 +1720,7 @@ export function GameTable({
                   </span>
                   <span className="text-[10px] text-[#c8a774]">范围{getAttackRange(me)}</span>
                 </div>
-                <div className="ali-scroll mt-0.5 flex gap-1 overflow-x-auto text-[9px] whitespace-nowrap">
+                <div className="mt-0.5 flex flex-wrap gap-1 text-[9px]">
                   {me.equipment.weapon && (
                     <button
                       type="button"
@@ -2747,11 +2824,11 @@ export function GameTable({
         )}
       </AnimatePresence>
 
-      {/* ==================== DESKTOP RIGHT-CLICK PRIVATE IDENTITY NOTE POPOVER ==================== */}
+      {/* ==================== RIGHT-CLICK / MOBILE LONG-PRESS INTERACT & NOTE POPOVER ==================== */}
       <AnimatePresence>
         {noteMenu && (
           <div
-            className="fixed inset-0 z-50"
+            className="fixed inset-0 z-50 bg-black/35 sm:bg-transparent"
             onClick={() => setNoteMenu(null)}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -2763,9 +2840,12 @@ export function GameTable({
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.92 }}
               transition={{ duration: 0.14 }}
-              style={{ left: Math.max(12, noteMenu.x), top: Math.max(12, Math.min(noteMenu.y, (typeof window !== 'undefined' ? window.innerHeight : 720) - 340)) }}
+              style={{
+                left: Math.max(12, Math.min(noteMenu.x, (typeof window !== 'undefined' ? window.innerWidth : 360) - 316)),
+                top: Math.max(16, Math.min(noteMenu.y, (typeof window !== 'undefined' ? window.innerHeight : 720) - 340)),
+              }}
               onClick={(e) => e.stopPropagation()}
-              className="ali-parchment fixed w-76 rounded-2xl p-3.5 text-[#3a2618] shadow-2xl"
+              className="ali-parchment fixed w-[304px] max-w-[calc(100vw-24px)] rounded-2xl p-3.5 text-[#3a2618] shadow-2xl"
             >
               <div className="mb-2 flex items-center justify-between border-b border-[#d79c3a]/40 pb-1.5">
                 <div className="flex items-center gap-1.5 text-xs font-black text-[#4a2612]">

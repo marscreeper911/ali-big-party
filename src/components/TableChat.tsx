@@ -249,19 +249,31 @@ export function TableChatDrawer({
                   <div className="text-center text-[11px] text-[#b99666]">当前没有可选互动目标</div>
                 ) : (
                   <>
-                    <div className="flex items-center gap-1.5">
-                      <span className="shrink-0 text-[11px] font-bold text-[#e5c792]">丢给谁：</span>
-                      <select
-                        value={effectiveTargetId}
-                        onChange={(e) => setTargetId(e.target.value)}
-                        className="min-w-0 flex-1 rounded-lg border border-[#d79c3a]/70 bg-[#1d1008] px-2 py-1 text-xs font-bold text-[#ffe7a8]"
-                      >
-                        {otherTargets.map((t) => (
-                          <option key={t.playerId} value={t.playerId}>
-                            {t.name}
-                          </option>
-                        ))}
-                      </select>
+                    <div>
+                      <div className="mb-1.5 text-[11px] font-bold text-[#e5c792]">选择互动目标：</div>
+                      <div className="no-scrollbar flex max-h-20 flex-wrap gap-1.5 overflow-y-auto">
+                        {otherTargets.map((t) => {
+                          const active = t.playerId === effectiveTargetId;
+                          return (
+                            <button
+                              key={t.playerId}
+                              type="button"
+                              onClick={() => {
+                                onSound?.();
+                                setTargetId(t.playerId);
+                              }}
+                              className={`rounded-full border px-2.5 py-1 text-[11px] font-black transition ${
+                                active
+                                  ? 'border-[#ffe27a] bg-[#cc3628] text-white shadow-md ring-1 ring-[#ffe27a]/80'
+                                  : 'border-[#d79c3a]/60 bg-[#3a2113] text-[#f5dfb3] hover:border-[#f5cc68] hover:bg-[#522e19]'
+                              }`}
+                            >
+                              {active ? '🎯 ' : ''}
+                              {t.name}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
                       {CHAT_PROPS.map((prop) => (
@@ -600,6 +612,19 @@ export function TableChatEffects({
   const [recentToasts, setRecentToasts] = useState<ChatMessage[]>([]);
   const [flights, setFlights] = useState<ActivePropFlight[]>([]);
   const lastSeenIdRef = useRef<string | null>(null);
+  const onPropImpactRef = useRef(onPropImpact);
+  const activeTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+
+  onPropImpactRef.current = onPropImpact;
+
+  // Clean up all pending timers ONLY when unmounting (never cancel live toast timers on re-render!)
+  useEffect(() => {
+    const timers = activeTimersRef.current;
+    return () => {
+      for (const t of timers) clearTimeout(t);
+      timers.clear();
+    };
+  }, []);
 
   useEffect(() => {
     if (messages.length === 0) return;
@@ -607,38 +632,38 @@ export function TableChatEffects({
     if (latest.id === lastSeenIdRef.current) return;
     lastSeenIdRef.current = latest.id;
 
-    // Show subtle 3.8s floating toast (positioned cleanly below header on the left edge)
-    setRecentToasts((prev) => [...prev.slice(-2), latest]);
-    const toastTimer = setTimeout(() => {
+    const schedule = (fn: () => void, ms: number) => {
+      const id = setTimeout(() => {
+        activeTimersRef.current.delete(id);
+        fn();
+      }, ms);
+      activeTimersRef.current.add(id);
+    };
+
+    // Show snappy 2.8s floating toast (max 2 stacked so it NEVER clutters mobile!)
+    setRecentToasts((prev) => [...prev.slice(-1), latest]);
+    schedule(() => {
       setRecentToasts((prev) => prev.filter((m) => m.id !== latest.id));
-    }, 3800);
+    }, 2800);
 
     // If it's a throwable prop, launch exact coordinate-to-coordinate parabolic VFX!
-    let propTimer: ReturnType<typeof setTimeout> | undefined;
-    let impactSoundTimer: ReturnType<typeof setTimeout> | undefined;
     if (latest.kind === 'throw' && latest.propType) {
       const flight = buildFlightTrajectory(latest);
-      setFlights((prev) => [...prev.slice(-3), flight]);
+      setFlights((prev) => [...prev.slice(-2), flight]);
       const pt = latest.propType;
-      impactSoundTimer = setTimeout(() => {
-        onPropImpact?.(pt);
+      schedule(() => {
+        onPropImpactRef.current?.(pt);
       }, 580);
-      propTimer = setTimeout(() => {
+      schedule(() => {
         setFlights((prev) => prev.filter((f) => f.msg.id !== latest.id));
       }, 1700);
     }
-
-    return () => {
-      clearTimeout(toastTimer);
-      if (propTimer) clearTimeout(propTimer);
-      if (impactSoundTimer) clearTimeout(impactSoundTimer);
-    };
-  }, [messages, onPropImpact]);
+  }, [messages]);
 
   return (
     <>
-      {/* Subtle non-blocking chat bubble toast on bottom-left safe edge (never overlaps top seats!) */}
-      <div className="pointer-events-none fixed left-3 top-[168px] md:top-[152px] z-30 flex max-w-[240px] sm:max-w-xs flex-col gap-1.5">
+      {/* Subtle non-blocking chat bubble toast on left safe edge (snappy auto-dismiss!) */}
+      <div className="pointer-events-none fixed left-2.5 top-[168px] md:top-[152px] z-30 flex max-w-[235px] sm:max-w-xs flex-col gap-1">
         <AnimatePresence>
           {recentToasts.map((m) => {
             const prop = m.propType ? CHAT_PROPS.find((p) => p.type === m.propType) : null;
@@ -650,10 +675,10 @@ export function TableChatEffects({
                 exit={{ opacity: 0, y: -8, scale: 0.94 }}
                 transition={{ duration: 0.22 }}
                 style={{ backgroundColor: 'rgba(34, 18, 10, 0.94)' }}
-                className="flex items-start gap-1.5 rounded-2xl border border-[#f5cc68]/65 px-3 py-1.5 text-[11px] text-[#fff3d1] shadow-xl backdrop-blur-md"
+                className="flex items-start gap-1.5 rounded-2xl border border-[#f5cc68]/65 px-2.5 py-1 text-[11px] text-[#fff3d1] shadow-xl backdrop-blur-md"
               >
                 <Sparkles className="mt-0.5 h-3 w-3 shrink-0 text-[#f7cf60]" />
-                <span className="leading-snug">
+                <span className="line-clamp-2 leading-snug">
                   <strong className="text-[#ffd978]">{m.senderName}</strong>
                   {m.kind === 'throw' && prop
                     ? ` ${prop.emoji} → ${m.targetName ?? ''}：${prop.verb}`

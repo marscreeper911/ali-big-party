@@ -143,3 +143,12 @@
 .ali-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(215, 156, 58, 0.85);
 }
+
+/* Clean touch-swipeable container with no clunky native scrollbars */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

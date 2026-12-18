@@ -54,7 +54,7 @@ export function AudioControl({
         type="button"
         onClick={() => setPinnedOpen((v) => !v)}
         title="音量控制（悬停或点击独立调节音效与背景音乐）"
-        className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full border border-[#f5cc68]/70 bg-[#3a2315]/85 text-[#fce8b2] shadow-md backdrop-blur-sm transition hover:scale-105 hover:bg-[#52301b]"
+        className="flex h-7 w-7 sm:h-9 sm:w-9 items-center justify-center rounded-full border border-[#f5cc68]/70 bg-[#3a2315]/85 text-[#fce8b2] shadow-md backdrop-blur-sm transition hover:scale-105 hover:bg-[#52301b]"
       >
         {anyActive ? <Volume2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> : <VolumeX className="h-3.5 w-3.5 sm:h-4 sm:w-4 opacity-70" />}
       </button>
