@@ -1,4 +1,4 @@
-import { Music, Volume2, VolumeX } from 'lucide-react';
+import { Music, Volume2, VolumeX, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 interface AudioControlProps {
@@ -28,18 +28,21 @@ export function AudioControl({
   const [pinnedOpen, setPinnedOpen] = useState(false);
   const openSlider = hoverOpen || pinnedOpen;
   const wrapRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!pinnedOpen) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setPinnedOpen(false);
-        setHoverOpen(false);
+    if (!openSlider) return;
+    const onOutside = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (wrapRef.current?.contains(target) || panelRef.current?.contains(target)) {
+        return;
       }
+      setPinnedOpen(false);
+      setHoverOpen(false);
     };
-    document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
-  }, [pinnedOpen]);
+    document.addEventListener('pointerdown', onOutside);
+    return () => document.removeEventListener('pointerdown', onOutside);
+  }, [openSlider]);
 
   const anyActive = (enabled && volume > 0) || (bgmEnabled && bgmVolume > 0);
 
@@ -47,20 +50,51 @@ export function AudioControl({
     <div
       ref={wrapRef}
       className="relative flex items-center"
-      onMouseEnter={() => setHoverOpen(true)}
-      onMouseLeave={() => setHoverOpen(false)}
+      onPointerEnter={(e) => {
+        if (e.pointerType === 'mouse') setHoverOpen(true);
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType === 'mouse') setHoverOpen(false);
+      }}
     >
       <button
         type="button"
         onClick={() => setPinnedOpen((v) => !v)}
-        title="音量控制（悬停或点击独立调节音效与背景音乐）"
+        title="音量控制（点击或悬停独立调节音效与背景音乐）"
         className="flex h-7 w-7 sm:h-9 sm:w-9 items-center justify-center rounded-full border border-[#f5cc68]/70 bg-[#3a2315]/85 text-[#fce8b2] shadow-md backdrop-blur-sm transition hover:scale-105 hover:bg-[#52301b]"
       >
-        {anyActive ? <Volume2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> : <VolumeX className="h-3.5 w-3.5 sm:h-4 sm:w-4 opacity-70" />}
+        {anyActive ? (
+          <Volume2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+        ) : (
+          <VolumeX className="h-3.5 w-3.5 sm:h-4 sm:w-4 opacity-70" />
+        )}
       </button>
 
       {openSlider && (
-        <div className="absolute right-0 top-9 sm:top-10 z-50 w-56 space-y-2.5 rounded-2xl border-2 border-[#d79c3a] bg-[#fbf4e4] p-3 text-[#4a2612] shadow-2xl">
+        <div
+          ref={panelRef}
+          onPointerEnter={(e) => {
+            if (e.pointerType === 'mouse') setHoverOpen(true);
+          }}
+          onPointerLeave={(e) => {
+            if (e.pointerType === 'mouse') setHoverOpen(false);
+          }}
+          className="fixed right-2.5 top-12 sm:right-4 sm:top-14 z-[65] w-60 space-y-2.5 rounded-2xl border-2 border-[#d79c3a] bg-[#fbf4e4] p-3.5 text-[#4a2612] shadow-2xl"
+        >
+          <div className="flex items-center justify-between border-b border-[#d79c3a]/35 pb-1.5">
+            <span className="text-xs font-black text-[#4a2612]">声音控制</span>
+            <button
+              type="button"
+              onClick={() => {
+                setPinnedOpen(false);
+                setHoverOpen(false);
+              }}
+              className="rounded-lg p-0.5 text-[#7a5230] hover:bg-[#ecd7af]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
           {/* SFX Slider */}
           <div className="space-y-1">
             <div className="flex items-center justify-between">
@@ -72,7 +106,11 @@ export function AudioControl({
                 }}
                 className="flex items-center gap-1.5 text-xs font-black text-[#4a2612] hover:text-[#cc3628]"
               >
-                {enabled && volume > 0 ? <Volume2 className="h-3.5 w-3.5 text-[#2d826e]" /> : <VolumeX className="h-3.5 w-3.5 text-stone-400" />}
+                {enabled && volume > 0 ? (
+                  <Volume2 className="h-3.5 w-3.5 text-[#2d826e]" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5 text-stone-400" />
+                )}
                 <span>牌桌音效</span>
               </button>
               <span className="text-[11px] font-bold text-[#7a5230]">
@@ -104,7 +142,11 @@ export function AudioControl({
                 onClick={() => onToggleBgm(!bgmEnabled)}
                 className="flex items-center gap-1.5 text-xs font-black text-[#4a2612] hover:text-[#cc3628]"
               >
-                <Music className={`h-3.5 w-3.5 ${bgmEnabled && bgmVolume > 0 ? 'text-[#d94235]' : 'text-stone-400'}`} />
+                <Music
+                  className={`h-3.5 w-3.5 ${
+                    bgmEnabled && bgmVolume > 0 ? 'text-[#d94235]' : 'text-stone-400'
+                  }`}
+                />
                 <span>背景音乐</span>
               </button>
               <span className="text-[11px] font-bold text-[#7a5230]">

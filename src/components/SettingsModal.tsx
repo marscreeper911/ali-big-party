@@ -55,9 +55,9 @@ export function SettingsModal({
         initial={{ opacity: 0, scale: 0.92, y: 14 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         onClick={(e) => e.stopPropagation()}
-        className="ali-parchment w-full max-w-md rounded-2xl p-5 text-[#3a2618]"
+        className="ali-parchment flex max-h-[88dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl text-[#3a2618]"
       >
-        <div className="mb-4 flex items-center justify-between border-b border-[#d79c3a]/50 pb-3">
+        <div className="flex shrink-0 items-center justify-between border-b border-[#d79c3a]/50 bg-[#f6e4be]/85 px-4 py-3 sm:px-5">
           <div className="flex items-center gap-2">
             <Settings className="h-5 w-5 text-[#cc3628]" />
             <h3 className="font-storybook text-xl">对局设置</h3>
@@ -74,7 +74,7 @@ export function SettingsModal({
           </button>
         </div>
 
-        <div className="space-y-4">
+        <div className="ali-scroll flex-1 space-y-3.5 overflow-y-auto px-4 py-3.5 sm:px-5 sm:py-4">
           {/* Play Hint Toggle (DEFAULT OFF!) */}
           <div className="flex items-start justify-between gap-3 rounded-xl border border-[#d79c3a]/60 bg-[#fffaf0] p-3.5">
             <div className="flex gap-2.5">

@@ -1026,7 +1026,7 @@ export function GameTable({
   return (
     <div className="ali-table-bg relative flex h-dvh w-full flex-col overflow-hidden text-[#fff5df]">
       {/* ==================== TOP HEADER BAR ==================== */}
-      <header className="z-20 flex w-full max-w-full shrink-0 items-center justify-between gap-1 sm:gap-2 overflow-hidden border-b border-[#e5b357]/30 bg-[#23130a]/85 px-1.5 py-1.5 sm:px-4 sm:py-2 backdrop-blur-md">
+      <header className="z-30 flex w-full max-w-full shrink-0 items-center justify-between gap-1 sm:gap-2 border-b border-[#e5b357]/30 bg-[#23130a]/85 px-1.5 py-1.5 sm:px-4 sm:py-2 backdrop-blur-md">
         <div className="flex items-center gap-1 sm:gap-2 min-w-0 flex-1">
           <span className="font-storybook hidden md:inline text-lg text-[#f7cf73]">阿狸大聚会</span>
           <span className="hidden sm:inline rounded-lg border border-[#f5cc68]/50 bg-[#3d2314] px-2 py-0.5 text-[11px] font-black text-[#fce19c]">

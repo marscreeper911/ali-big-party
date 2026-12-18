@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.4.3';
+export const APP_VERSION = 'v1.4.4';
 
 export interface ChangelogEntry {
   version: string;
@@ -8,6 +8,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v1.4.4',
+    date: '2026-12-19',
+    title: '修复音量面板被顶栏裁切与手机端设置弹窗无法滚动问题',
+    highlights: [
+      '音量调节面板改为独立顶层浮窗并区分鼠标悬停与手机点触，彻底修复电脑端被裁切、手机端点击不弹出的问题',
+      '对局设置弹窗改为固定顶栏关闭按钮 + 中间区域平滑上下滚动，小屏手机可完整滑动并随时退出设置',
+    ],
+  },
   {
     version: 'v1.4.3',
     date: '2026-12-18',
