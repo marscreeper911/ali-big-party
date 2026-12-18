@@ -22,6 +22,18 @@
     overflow-x: hidden;
     -webkit-tap-highlight-color: transparent;
   }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  select,
+  label[for],
+  a[href] {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
 }
 
 .font-storybook {

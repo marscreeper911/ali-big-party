@@ -79,6 +79,7 @@ export interface RoomSettings {
   doubleSealVariant: boolean; // For 6p/8p: Scheme B (2 seals) vs Scheme A (1 seal)
   haopaiAsWanjian: boolean; // Toggle #11 好牌 as classic 万箭齐发 (default: false -> printed heal 1)
   aiSpeed: 'fast' | 'normal' | 'relaxed';
+  aiDifficulty: 'easy' | 'normal' | 'hard';
 }
 
 export interface RoomSeat {

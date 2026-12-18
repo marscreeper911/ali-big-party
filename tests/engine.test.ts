@@ -5,7 +5,12 @@ import { SmartAiPlayer } from '../server/aiPlayer.js';
 import { GameEngine } from '../server/gameEngine.js';
 import { RoomManager } from '../server/roomManager.js';
 
-async function runSimulation(playerCount: number, haopaiAsWanjian: boolean, doubleSealVariant = false) {
+async function runSimulation(
+  playerCount: number,
+  haopaiAsWanjian: boolean,
+  doubleSealVariant = false,
+  aiDifficulty: 'easy' | 'normal' | 'hard' = 'normal'
+) {
   const ai = new SmartAiPlayer();
   const seats: RoomSeat[] = Array.from({ length: playerCount }, (_, idx) => ({
     seatIndex: idx,
@@ -21,6 +26,7 @@ async function runSimulation(playerCount: number, haopaiAsWanjian: boolean, doub
     doubleSealVariant,
     haopaiAsWanjian,
     aiSpeed: 'fast',
+    aiDifficulty,
   };
 
   let stateUpdates = 0;
@@ -68,13 +74,13 @@ async function main() {
   assert.equal(getRolesForPlayerCount(10).length, 10);
   console.log('  ✅ 静态数据校验通过：108张游戏牌、34张武将牌、12页规则书');
 
-  // 2. Run multi-configuration full AI-vs-AI simulations
-  await runSimulation(2, false);
-  await runSimulation(4, false);
-  await runSimulation(5, false);
-  await runSimulation(5, true); // Test 好牌 万箭齐发 mode!
-  await runSimulation(6, true, true); // 6p Scheme B double-seal!
-  await runSimulation(8, false, false);
+  // 2. Run multi-configuration full AI-vs-AI simulations (across easy / normal / hard AI tiers!)
+  await runSimulation(2, false, false, 'easy');
+  await runSimulation(4, false, false, 'normal');
+  await runSimulation(5, false, false, 'hard');
+  await runSimulation(5, true, false, 'hard'); // Test 好牌 万箭齐发 mode!
+  await runSimulation(6, true, true, 'normal'); // 6p Scheme B double-seal!
+  await runSimulation(8, false, false, 'hard');
 
   // 3. Verify multi-room concurrency, AI takeover on leave, human rejoin cancelling AI takeover, and solo cleanup
   const rm = new RoomManager(() => {}, () => {});
@@ -117,6 +123,13 @@ async function main() {
   rm.switchRoleSeat(r3.roomCode, 'guest_3', false);
   assert.equal(r3.seats.length, 2);
   assert.equal(r3.spectators.length, 0);
+
+  // Test non-host returning to waiting room after match ends (keeps seat, NEVER stuck in spectator!)
+  r1.status = 'finished';
+  const nonHostReturned = rm.returnToWaiting(r1.roomCode, 'human_2');
+  assert.equal(nonHostReturned, true, 'Seated non-host must be able to return to waiting room after match ends');
+  assert.equal(r1.status, 'waiting');
+  assert.ok(r1.seats.some((s) => s.playerId === 'human_2'), 'Non-host must remain in player seats');
 
   // Room 2: solo human vs 3 AIs leaves -> abandoned room destroyed cleanly!
   rm.startGame(r2.roomCode, 'human_solo');

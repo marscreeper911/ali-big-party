@@ -35,21 +35,29 @@ const CHAR_TIER_SCORE: Record<string, number> = {
 };
 
 export class SmartAiPlayer implements AiAdapter {
+  private getDifficulty(engine: GameEngine): 'easy' | 'normal' | 'hard' {
+    return engine.settings.aiDifficulty ?? 'normal';
+  }
+
   /** Estimate hostility of candidate target from perspective of `me` */
   private scoreEnemyTarget(engine: GameEngine, me: InternalPlayer, target: InternalPlayer): number {
     if (target.playerId === me.playerId || !target.alive) return -999;
 
+    const diff = this.getDifficulty(engine);
     const ali = engine.players.find((p) => p.role === 'role_ali');
     const aliveCount = engine.getAlivePlayers().length;
 
-    // Analyze recent logs for who damaged/healed Ali to infer hidden allegiances
+    // Analyze public logs for who damaged/healed Ali to infer hidden allegiances (zero cheating!)
     let attackedAliScore = 0;
     let helpedAliScore = 0;
     if (ali) {
       for (const log of engine.logs) {
         if (log.actorId === target.playerId && log.targetId === ali.playerId) {
-          if (log.kind === 'damage') attackedAliScore += 30;
-          if (log.kind === 'heal') helpedAliScore += 30;
+          if (log.kind === 'damage') attackedAliScore += diff === 'hard' ? 42 : 30;
+          if (log.kind === 'heal') helpedAliScore += diff === 'hard' ? 38 : 30;
+          if (log.kind === 'play_card' && log.card?.designId === 'basic_sha') {
+            attackedAliScore += diff === 'hard' ? 16 : 8;
+          }
         }
       }
     }
@@ -57,30 +65,34 @@ export class SmartAiPlayer implements AiAdapter {
     let score = 10;
     if (me.role === 'role_wizard') {
       // Wizards focus Ali hard!
-      if (target.role === 'role_ali') score += 90;
-      else if (helpedAliScore > 0) score += 35;
-      else if (attackedAliScore > 0) score -= 25;
+      if (target.role === 'role_ali') score += diff === 'hard' ? 115 : diff === 'easy' ? 55 : 90;
+      else if (helpedAliScore > 0) score += diff === 'hard' ? 48 : 35;
+      else if (attackedAliScore > 0) score -= diff === 'hard' ? 40 : 25;
     } else if (me.role === 'role_ali' || me.role === 'role_dream_city') {
       // Never attack Ali!
       if (target.role === 'role_ali') return -500;
-      score += attackedAliScore * 1.5 - helpedAliScore;
+      score += attackedAliScore * (diff === 'hard' ? 1.8 : 1.5) - helpedAliScore;
       // Prefer low HP enemies to finish off
-      score += (4 - target.hp) * 8;
+      score += (4 - target.hp) * (diff === 'hard' ? 12 : 8);
     } else if (me.role === 'role_seal') {
       // Seal wants to eliminate non-Ali first, then 1v1 Ali!
       if (target.role === 'role_ali') {
-        if (aliveCount <= 2) score += 100;
-        else if (target.hp <= 1) score -= 80; // Keep Ali alive until 1v1!
-        else score -= 15;
+        if (aliveCount <= 2) score += 120;
+        else if (target.hp <= 1) score -= 95; // Keep Ali alive until 1v1!
+        else score -= 18;
       } else {
-        score += 35 + (4 - target.hp) * 8;
+        score += 35 + (4 - target.hp) * (diff === 'hard' ? 12 : 8);
       }
     }
 
     // Slightly prefer targets with fewer hand cards (easier to hit)
-    score += Math.max(0, 4 - target.hand.length) * 4;
+    score += Math.max(0, 4 - target.hand.length) * (diff === 'hard' ? 6 : 4);
     if (target.character?.id === 'char_yuyanzhilong' && target.hand.length === 0) {
-      score -= 40;
+      score -= 45;
+    }
+    // Easy AI adds playful variance so newcomers have more breathing room
+    if (diff === 'easy') {
+      score += (Math.random() - 0.5) * 45;
     }
     return score;
   }
@@ -90,6 +102,16 @@ export class SmartAiPlayer implements AiAdapter {
     if (me.role === 'role_dream_city' && other.role === 'role_ali') return true;
     if (me.role === 'role_seal' && other.role === 'role_ali' && engine.getAlivePlayers().length > 2) {
       return true;
+    }
+    // Hard Ali recognizes players who publicly healed Ali as likely Dream City allies
+    if (this.getDifficulty(engine) === 'hard' && me.role === 'role_ali') {
+      const healedMe = engine.logs.some(
+        (l) => l.actorId === other.playerId && l.targetId === me.playerId && l.kind === 'heal'
+      );
+      const hurtMe = engine.logs.some(
+        (l) => l.actorId === other.playerId && l.targetId === me.playerId && l.kind === 'damage'
+      );
+      if (healedMe && !hurtMe) return true;
     }
     return false;
   }
@@ -112,13 +134,20 @@ export class SmartAiPlayer implements AiAdapter {
   }
 
   async pickCharacter(
-    _engine: GameEngine,
+    engine: GameEngine,
     _playerId: string,
     candidates: CharacterDef[]
   ): Promise<string> {
+    const diff = this.getDifficulty(engine);
+    if (diff === 'easy' && candidates.length > 1) {
+      return candidates[Math.floor(Math.random() * candidates.length)]?.id ?? candidates[0]?.id ?? '';
+    }
     const sorted = [...candidates].sort(
       (a, b) => (CHAR_TIER_SCORE[b.id] ?? 65) - (CHAR_TIER_SCORE[a.id] ?? 65)
     );
+    if (diff === 'normal' && sorted.length >= 2 && Math.random() < 0.25) {
+      return sorted[1].id;
+    }
     return sorted[0]?.id ?? candidates[0]?.id ?? '';
   }
 
@@ -176,12 +205,13 @@ export class SmartAiPlayer implements AiAdapter {
     }
 
     // 4. Active character skills (once-per-turn value skills)
-    if (me.character && !me.usedSkillsThisTurn.has(me.character.id)) {
+    const diff = this.getDifficulty(engine);
+    if (me.character && !me.usedSkillsThisTurn.has(me.character.id) && (diff !== 'easy' || Math.random() > 0.45)) {
       if (me.character.id === 'char_yaowang' && me.hand.length >= 2) {
         // 遥望 (制衡): cycle weak cards
         const toCycle = me.hand
           .filter((c) => c.designId !== 'basic_qiu' && c.designId !== 'skill_mofa')
-          .slice(0, 3);
+          .slice(0, diff === 'hard' ? 4 : 3);
         if (toCycle.length > 0) {
           return { kind: 'skill', action: { skillId: 'char_yaowang', cardIds: toCycle.map((c) => c.id) } };
         }
@@ -208,17 +238,27 @@ export class SmartAiPlayer implements AiAdapter {
           };
         }
       }
-      if (me.character.id === 'char_yiwang' && me.hand.length >= 3 && me.hp < me.maxHp) {
-        const drops = me.hand.filter((c) => c.designId !== 'basic_qiu').slice(0, 2);
-        if (drops.length === 2) {
-          return {
-            kind: 'skill',
-            action: {
-              skillId: 'char_yiwang',
-              cardIds: drops.map((c) => c.id),
-              targetIds: [me.playerId],
-            },
-          };
+      if (me.character.id === 'char_yiwang' && me.hand.length >= 3) {
+        // Dream City / Hard AI heals wounded Ali first, otherwise heals self!
+        const woundedAlly = others.find((p) => this.isAlly(engine, me, p) && p.hp < p.maxHp);
+        const healTarget =
+          woundedAlly && (woundedAlly.hp <= 2 || me.hp >= me.maxHp)
+            ? woundedAlly
+            : me.hp < me.maxHp
+            ? me
+            : null;
+        if (healTarget) {
+          const drops = me.hand.filter((c) => c.designId !== 'basic_qiu').slice(0, 2);
+          if (drops.length === 2) {
+            return {
+              kind: 'skill',
+              action: {
+                skillId: 'char_yiwang',
+                cardIds: drops.map((c) => c.id),
+                targetIds: [healTarget.playerId],
+              },
+            };
+          }
         }
       }
       if (me.character.id === 'char_chuipaopao') {
@@ -482,16 +522,34 @@ export class SmartAiPlayer implements AiAdapter {
       }
 
       case 'respond_mofa': {
+        const diff = this.getDifficulty(engine);
         const mofa =
           me.hand.find((c) => c.designId === 'skill_mofa') ??
           (me.character?.id === 'char_mengxiangdechibang'
             ? me.hand.find((c) => c.suit === 'club')
             : undefined);
         if (!mofa) return { promptId: prompt.id, accept: false };
-        // Use 魔法 to counter tricks targeting self or Ali (if ally)
+        if (diff === 'easy' && Math.random() < 0.45) {
+          return { promptId: prompt.id, accept: false };
+        }
         const desc = prompt.triggerCardName ?? '';
-        const threatensMe = desc.includes(me.name) && !desc.includes('被窝') && !desc.includes('家庭聚餐');
-        return threatensMe
+        const trickTarget = prompt.sourcePlayerId ? engine.getPlayer(prompt.sourcePlayerId) : null;
+        const isBeneficial = desc.includes('被窝') || desc.includes('家庭聚餐') || (desc.includes('好牌') && !engine.settings.haopaiAsWanjian);
+        const threatensMe = (trickTarget?.playerId === me.playerId || desc.includes(me.name)) && !isBeneficial;
+        // Dream City / Hard AI actively protects Ali from enemy tricks!
+        const threatensAlly =
+          diff !== 'easy' &&
+          trickTarget &&
+          trickTarget.playerId !== me.playerId &&
+          this.isAlly(engine, me, trickTarget) &&
+          !isBeneficial;
+        // Hard AI also cancels an enemy's high-value 被窝 draw!
+        const enemyDraw =
+          diff === 'hard' &&
+          desc.includes('被窝') &&
+          trickTarget &&
+          this.scoreEnemyTarget(engine, me, trickTarget) >= 50;
+        return threatensMe || threatensAlly || enemyDraw
           ? { promptId: prompt.id, accept: true, cardIds: [mofa.id] }
           : { promptId: prompt.id, accept: false };
       }
@@ -558,8 +616,23 @@ export class SmartAiPlayer implements AiAdapter {
         return { promptId: prompt.id, accept: true };
       }
 
-      case 'choose_judge_modify':
+      case 'choose_judge_modify': {
+        if (this.getDifficulty(engine) !== 'hard') return { promptId: prompt.id, accept: false };
+        const msg = prompt.message ?? '';
+        // Hard 图书馆/寄望: help ally escape 女神 (make it heart) or force enemy into 女神 (non-heart)
+        const isNvshen = msg.includes('女神');
+        if (isNvshen) {
+          const target = prompt.sourcePlayerId ? engine.getPlayer(prompt.sourcePlayerId) : null;
+          if (target && this.isAlly(engine, me, target)) {
+            const heart = me.hand.find((c) => c.suit === 'heart' && c.designId !== 'basic_qiu');
+            if (heart) return { promptId: prompt.id, accept: true, cardIds: [heart.id] };
+          } else if (target && this.scoreEnemyTarget(engine, me, target) > 35) {
+            const nonHeart = me.hand.find((c) => c.suit !== 'heart' && c.designId !== 'basic_qiu' && c.designId !== 'skill_mofa');
+            if (nonHeart) return { promptId: prompt.id, accept: true, cardIds: [nonHeart.id] };
+          }
+        }
         return { promptId: prompt.id, accept: false };
+      }
 
       case 'choose_yiji_distribute':
         return { promptId: prompt.id, accept: true, distribution: { [me.playerId]: (prompt.yijiCards ?? []).map((c) => c.id) } };

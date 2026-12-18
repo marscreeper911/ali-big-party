@@ -63,6 +63,7 @@ export function LobbyView({
   const [joinCode, setJoinCode] = useState(initialRoomCode);
   const [soloPlayers, setSoloPlayers] = useState(5);
   const [aiSpeed, setAiSpeed] = useState<RoomSettings['aiSpeed']>('normal');
+  const [aiDifficulty, setAiDifficulty] = useState<RoomSettings['aiDifficulty']>('normal');
   const [haopaiAsWanjian, setHaopaiAsWanjian] = useState(false);
 
   const saveName = (n: string) => {
@@ -75,28 +76,98 @@ export function LobbyView({
   return (
     <div className="ali-table-bg relative flex min-h-dvh w-full max-w-full flex-col items-center justify-start sm:justify-center overflow-hidden px-3 pt-14 pb-12 sm:px-6 sm:py-10 box-border">
       {/* ==================== STORYBOOK AMBIENT ART LAYER ==================== */}
-      {/* Slow rotating golden Roman-clock mandala watermark (matching official card backs!) */}
+      {/* Slow rotating ornate golden Roman-clock mandala (faithful to official game card back!) */}
       <motion.svg
-        viewBox="0 0 400 400"
+        viewBox="0 0 600 600"
         animate={{ rotate: 360 }}
-        transition={{ duration: 120, repeat: Infinity, ease: 'linear' }}
-        className="pointer-events-none absolute left-1/2 top-1/2 h-[680px] w-[680px] -translate-x-1/2 -translate-y-1/2 opacity-[0.07] xl:h-[920px] xl:w-[920px]"
+        transition={{ duration: 150, repeat: Infinity, ease: 'linear' }}
+        className="pointer-events-none absolute left-1/2 top-1/2 h-[720px] w-[720px] -translate-x-1/2 -translate-y-1/2 opacity-[0.11] xl:h-[980px] xl:w-[980px] 2xl:h-[1120px] 2xl:w-[1120px]"
       >
-        <circle cx="200" cy="200" r="185" fill="none" stroke="#f7cf73" strokeWidth="2" strokeDasharray="8 6" />
-        <circle cx="200" cy="200" r="150" fill="none" stroke="#f7cf73" strokeWidth="1.5" />
-        <circle cx="200" cy="200" r="95" fill="none" stroke="#f7cf73" strokeWidth="1" strokeDasharray="4 4" />
-        {Array.from({ length: 12 }).map((_, i) => (
+        <defs>
+          <radialGradient id="aliClockGlow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#ffe89c" stopOpacity="0.35" />
+            <stop offset="65%" stopColor="#f5c451" stopOpacity="0.12" />
+            <stop offset="100%" stopColor="#f5c451" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <circle cx="300" cy="300" r="290" fill="url(#aliClockGlow)" />
+        {/* Outer double fluted sunburst border */}
+        <circle cx="300" cy="300" r="286" fill="none" stroke="#f7cf73" strokeWidth="2.5" />
+        <circle cx="300" cy="300" r="276" fill="none" stroke="#f7cf73" strokeWidth="1.2" />
+        <circle cx="300" cy="300" r="250" fill="none" stroke="#f7cf73" strokeWidth="2.2" />
+        <circle cx="300" cy="300" r="244" fill="none" stroke="#f7cf73" strokeWidth="1" strokeDasharray="3 3" />
+        {/* 72 radial sunburst flutes between r=250 and r=276 */}
+        {Array.from({ length: 72 }).map((_, i) => (
           <line
-            key={i}
-            x1="200"
-            y1="20"
-            x2="200"
-            y2="46"
+            key={`flute-${i}`}
+            x1="300"
+            y1="24"
+            x2="300"
+            y2="50"
             stroke="#f7cf73"
-            strokeWidth="2"
-            transform={`rotate(${i * 30} 200 200)`}
+            strokeWidth={i % 6 === 0 ? '2' : '1'}
+            opacity={i % 6 === 0 ? 0.95 : 0.6}
+            transform={`rotate(${i * 5} 300 300)`}
           />
         ))}
+        {/* 12 Circular Medallions with Roman Numerals (XII - XI) + Spandrel 5-Point Stars */}
+        {(['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'] as const).map(
+          (roman, i) => {
+            const angle = i * 30;
+            const starAngle = angle + 15;
+            return (
+              <g key={roman}>
+                <g transform={`rotate(${angle} 300 300)`}>
+                  <circle cx="300" cy="108" r="36" fill="none" stroke="#f7cf73" strokeWidth="2" />
+                  <circle cx="300" cy="108" r="31" fill="none" stroke="#f7cf73" strokeWidth="0.9" strokeDasharray="3 2" />
+                  <text
+                    x="300"
+                    y="118"
+                    textAnchor="middle"
+                    fill="#ffe394"
+                    fontSize="26"
+                    fontFamily="Georgia, 'Times New Roman', serif"
+                    fontWeight="700"
+                    letterSpacing="1"
+                  >
+                    {roman}
+                  </text>
+                </g>
+                {/* 5-point star & diamond dot between medallions (exact card-back detail!) */}
+                <g transform={`rotate(${starAngle} 300 300)`}>
+                  <polygon
+                    points="300,58 302.8,64.2 309.5,64.8 304.4,69.2 306,75.8 300,72.2 294,75.8 295.6,69.2 290.5,64.8 297.2,64.2"
+                    fill="#ffe394"
+                    opacity="0.85"
+                  />
+                  <polygon points="300,145 304,151 300,157 296,151" fill="#f7cf73" opacity="0.7" />
+                </g>
+              </g>
+            );
+          }
+        )}
+        {/* Inner ornate compass rings & sunburst petals */}
+        <circle cx="300" cy="300" r="144" fill="none" stroke="#f7cf73" strokeWidth="2.2" />
+        <circle cx="300" cy="300" r="134" fill="none" stroke="#f7cf73" strokeWidth="1.2" strokeDasharray="5 4" />
+        <circle cx="300" cy="300" r="98" fill="none" stroke="#f7cf73" strokeWidth="1.8" />
+        <circle cx="300" cy="300" r="88" fill="none" stroke="#f7cf73" strokeWidth="1" />
+        {Array.from({ length: 24 }).map((_, i) => (
+          <path
+            key={`petal-${i}`}
+            d="M 300 166 L 306 202 L 300 212 L 294 202 Z"
+            fill="none"
+            stroke="#f7cf73"
+            strokeWidth="1.1"
+            opacity="0.75"
+            transform={`rotate(${i * 15} 300 300)`}
+          />
+        ))}
+        {/* Central Dream City Clock Rosette & Hands */}
+        <circle cx="300" cy="300" r="46" fill="none" stroke="#f7cf73" strokeWidth="1.6" strokeDasharray="4 3" />
+        <path d="M 300 300 L 300 232" stroke="#ffe599" strokeWidth="3.5" strokeLinecap="round" />
+        <path d="M 300 300 L 348 326" stroke="#ffe599" strokeWidth="4.5" strokeLinecap="round" />
+        <circle cx="300" cy="300" r="9" fill="#ffe599" />
+        <circle cx="300" cy="300" r="4" fill="#3c2417" />
       </motion.svg>
 
       {/* Warm drifting storybook fireflies / starlight motes */}
@@ -288,30 +359,59 @@ export function LobbyView({
                   </div>
                 </div>
 
-                <div>
-                  <div className="mb-1.5 text-xs xl:text-sm font-bold text-[#614024]">AI 出牌节奏</div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {([
-                      ['relaxed', '新手慢速'],
-                      ['normal', '舒适节奏'],
-                      ['fast', '快节奏'],
-                    ] as const).map(([val, lbl]) => (
-                      <button
-                        key={val}
-                        type="button"
-                        onClick={() => {
-                          onClickSound();
-                          setAiSpeed(val);
-                        }}
-                        className={`rounded-lg py-1.5 xl:py-2 text-xs xl:text-sm font-bold transition ${
-                          aiSpeed === val
-                            ? 'bg-[#2d826e] text-white shadow'
-                            : 'border border-[#d79c3a]/60 bg-[#fffaf0] text-[#5a3518] hover:bg-[#f6e3ba]'
-                        }`}
-                      >
-                        {lbl}
-                      </button>
-                    ))}
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <div className="mb-1.5 text-xs xl:text-sm font-bold text-[#614024]">AI 出牌节奏</div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {([
+                        ['relaxed', '慢速'],
+                        ['normal', '舒适'],
+                        ['fast', '快速'],
+                      ] as const).map(([val, lbl]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => {
+                            onClickSound();
+                            setAiSpeed(val);
+                          }}
+                          className={`rounded-lg py-1.5 text-xs font-bold transition ${
+                            aiSpeed === val
+                              ? 'bg-[#2d826e] text-white shadow'
+                              : 'border border-[#d79c3a]/60 bg-[#fffaf0] text-[#5a3518] hover:bg-[#f6e3ba]'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="mb-1.5 text-xs xl:text-sm font-bold text-[#614024]">AI 策略难度</div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {([
+                        ['easy', '萌新'],
+                        ['normal', '进阶'],
+                        ['hard', '大师'],
+                      ] as const).map(([val, lbl]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => {
+                            onClickSound();
+                            setAiDifficulty(val);
+                          }}
+                          className={`rounded-lg py-1.5 text-xs font-bold transition ${
+                            aiDifficulty === val
+                              ? 'bg-[#b85a1c] text-white shadow'
+                              : 'border border-[#d79c3a]/60 bg-[#fffaf0] text-[#5a3518] hover:bg-[#f6e3ba]'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
 
@@ -339,7 +439,7 @@ export function LobbyView({
                 onClickSound();
                 onCreateRoom(
                   playerName,
-                  { maxPlayers: soloPlayers, haopaiAsWanjian, aiSpeed },
+                  { maxPlayers: soloPlayers, haopaiAsWanjian, aiSpeed, aiDifficulty },
                   true,
                   true
                 );
@@ -376,7 +476,7 @@ export function LobbyView({
                     onClickSound();
                     onCreateRoom(
                       playerName,
-                      { maxPlayers: 5, haopaiAsWanjian, aiSpeed },
+                      { maxPlayers: 5, haopaiAsWanjian, aiSpeed, aiDifficulty },
                       false,
                       false
                     );

@@ -459,6 +459,34 @@ export function RoomView({
                   ))}
                 </div>
               </div>
+
+              <div>
+                <div className="mb-1 text-xs font-bold text-[#614024]">AI 策略难度</div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {([
+                    ['easy', '休闲萌新'],
+                    ['normal', '进阶策略'],
+                    ['hard', '梦之城大师'],
+                  ] as const).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() => {
+                        onClickSound();
+                        onUpdateSettings({ aiDifficulty: val });
+                      }}
+                      className={`rounded-lg py-1 text-xs font-bold ${
+                        (room.settings.aiDifficulty ?? 'normal') === val
+                          ? 'bg-[#b85a1c] text-white'
+                          : 'border border-[#d79c3a]/50 bg-white text-[#5a3518]'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div className="mt-5">

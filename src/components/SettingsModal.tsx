@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { Bot, Lightbulb, LogOut, Settings, Sparkles, Volume2, X } from 'lucide-react';
+import { Bot, Lightbulb, LogOut, Music, Settings, Sparkles, Volume2, X } from 'lucide-react';
 import type { RoomSettings } from '../../shared/types';
 
 interface SettingsModalProps {
@@ -9,8 +9,12 @@ interface SettingsModalProps {
   onTogglePlayHints: (v: boolean) => void;
   soundEnabled: boolean;
   volume: number;
+  bgmEnabled: boolean;
+  bgmVolume: number;
   onToggleSound: (v: boolean) => void;
   onVolumeChange: (v: number) => void;
+  onToggleBgm: (v: boolean) => void;
+  onBgmVolumeChange: (v: number) => void;
   roomSettings?: RoomSettings;
   inGame?: boolean;
   aiTakeover?: boolean;
@@ -25,8 +29,12 @@ export function SettingsModal({
   onTogglePlayHints,
   soundEnabled,
   volume,
+  bgmEnabled,
+  bgmVolume,
   onToggleSound,
   onVolumeChange,
+  onToggleBgm,
+  onBgmVolumeChange,
   roomSettings,
   inGame = false,
   aiTakeover = false,
@@ -113,7 +121,7 @@ export function SettingsModal({
               </button>
             </div>
             <div className="mt-3 flex items-center gap-3">
-              <span className="text-xs text-[#7c5938]">音量</span>
+              <span className="text-xs text-[#7c5938]">音效音量</span>
               <input
                 type="range"
                 min={0}
@@ -130,6 +138,49 @@ export function SettingsModal({
               <span className="w-8 text-right text-xs font-bold text-[#5a3518]">
                 {Math.round((soundEnabled ? volume : 0) * 100)}%
               </span>
+            </div>
+
+            <div className="mt-3.5 border-t border-[#d79c3a]/30 pt-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 font-bold text-sm">
+                  <Music className="h-4 w-4 text-[#d94235]" />
+                  <span>梦之城绘本背景音乐</span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={bgmEnabled}
+                  onClick={() => onToggleBgm(!bgmEnabled)}
+                  className={`relative h-6 w-11 rounded-full transition-colors ${
+                    bgmEnabled ? 'bg-[#d94235]' : 'bg-[#cbb898]'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                      bgmEnabled ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+              <div className="mt-2.5 flex items-center gap-3">
+                <span className="text-xs text-[#7c5938]">音乐音量</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={bgmEnabled ? bgmVolume : 0}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    onBgmVolumeChange(v);
+                    if (v > 0 && !bgmEnabled) onToggleBgm(true);
+                  }}
+                  className="h-1.5 flex-1 cursor-pointer accent-[#d94235]"
+                />
+                <span className="w-8 text-right text-xs font-bold text-[#5a3518]">
+                  {Math.round((bgmEnabled ? bgmVolume : 0) * 100)}%
+                </span>
+              </div>
             </div>
           </div>
 

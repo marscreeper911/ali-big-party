@@ -1,60 +1,130 @@
-import { Volume2, VolumeX } from 'lucide-react';
-import { useState } from 'react';
+import { Music, Volume2, VolumeX } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 
 interface AudioControlProps {
   enabled: boolean;
   volume: number;
+  bgmEnabled: boolean;
+  bgmVolume: number;
   onToggle: (v: boolean) => void;
   onVolumeChange: (v: number) => void;
+  onToggleBgm: (v: boolean) => void;
+  onBgmVolumeChange: (v: number) => void;
   onTestClick?: () => void;
 }
 
 export function AudioControl({
   enabled,
   volume,
+  bgmEnabled,
+  bgmVolume,
   onToggle,
   onVolumeChange,
+  onToggleBgm,
+  onBgmVolumeChange,
   onTestClick,
 }: AudioControlProps) {
-  const [openSlider, setOpenSlider] = useState(false);
+  const [hoverOpen, setHoverOpen] = useState(false);
+  const [pinnedOpen, setPinnedOpen] = useState(false);
+  const openSlider = hoverOpen || pinnedOpen;
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!pinnedOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setPinnedOpen(false);
+        setHoverOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [pinnedOpen]);
+
+  const anyActive = (enabled && volume > 0) || (bgmEnabled && bgmVolume > 0);
 
   return (
     <div
+      ref={wrapRef}
       className="relative flex items-center"
-      onMouseEnter={() => setOpenSlider(true)}
-      onMouseLeave={() => setOpenSlider(false)}
+      onMouseEnter={() => setHoverOpen(true)}
+      onMouseLeave={() => setHoverOpen(false)}
     >
       <button
         type="button"
-        onClick={() => {
-          onToggle(!enabled);
-          if (!enabled && onTestClick) setTimeout(onTestClick, 40);
-        }}
-        title={enabled ? '点击静音（悬停调音量）' : '点击开启音效'}
-        className="flex h-9 w-9 items-center justify-center rounded-full border border-[#f5cc68]/70 bg-[#3a2315]/85 text-[#fce8b2] shadow-md backdrop-blur-sm transition hover:scale-105 hover:bg-[#52301b]"
+        onClick={() => setPinnedOpen((v) => !v)}
+        title="音量控制（悬停或点击独立调节音效与背景音乐）"
+        className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full border border-[#f5cc68]/70 bg-[#3a2315]/85 text-[#fce8b2] shadow-md backdrop-blur-sm transition hover:scale-105 hover:bg-[#52301b]"
       >
-        {enabled && volume > 0 ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4 opacity-70" />}
+        {anyActive ? <Volume2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> : <VolumeX className="h-3.5 w-3.5 sm:h-4 sm:w-4 opacity-70" />}
       </button>
 
       {openSlider && (
-        <div className="absolute right-0 top-10 z-50 flex items-center gap-2 rounded-xl border border-[#d79c3a] bg-[#fbf4e4] px-3 py-2 shadow-xl">
-          <span className="text-xs font-bold text-[#5a3b22] whitespace-nowrap">音效</span>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={enabled ? volume : 0}
-            onChange={(e) => {
-              const val = Number(e.target.value);
-              onVolumeChange(val);
-              if (val > 0 && !enabled) onToggle(true);
-            }}
-            className="h-1.5 w-24 cursor-pointer accent-[#d94235]"
-          />
-          <span className="w-7 text-right text-[11px] font-semibold text-[#7a5230]">
-            {Math.round((enabled ? volume : 0) * 100)}%
-          </span>
+        <div className="absolute right-0 top-9 sm:top-10 z-50 w-56 space-y-2.5 rounded-2xl border-2 border-[#d79c3a] bg-[#fbf4e4] p-3 text-[#4a2612] shadow-2xl">
+          {/* SFX Slider */}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => {
+                  onToggle(!enabled);
+                  if (!enabled && onTestClick) setTimeout(onTestClick, 40);
+                }}
+                className="flex items-center gap-1.5 text-xs font-black text-[#4a2612] hover:text-[#cc3628]"
+              >
+                {enabled && volume > 0 ? <Volume2 className="h-3.5 w-3.5 text-[#2d826e]" /> : <VolumeX className="h-3.5 w-3.5 text-stone-400" />}
+                <span>牌桌音效</span>
+              </button>
+              <span className="text-[11px] font-bold text-[#7a5230]">
+                {Math.round((enabled ? volume : 0) * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={enabled ? volume : 0}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                onVolumeChange(val);
+                if (val > 0 && !enabled) onToggle(true);
+              }}
+              className="h-1.5 w-full cursor-pointer accent-[#2d826e]"
+            />
+          </div>
+
+          <div className="border-t border-[#d79c3a]/35" />
+
+          {/* BGM Slider */}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => onToggleBgm(!bgmEnabled)}
+                className="flex items-center gap-1.5 text-xs font-black text-[#4a2612] hover:text-[#cc3628]"
+              >
+                <Music className={`h-3.5 w-3.5 ${bgmEnabled && bgmVolume > 0 ? 'text-[#d94235]' : 'text-stone-400'}`} />
+                <span>背景音乐</span>
+              </button>
+              <span className="text-[11px] font-bold text-[#7a5230]">
+                {Math.round((bgmEnabled ? bgmVolume : 0) * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={bgmEnabled ? bgmVolume : 0}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                onBgmVolumeChange(val);
+                if (val > 0 && !bgmEnabled) onToggleBgm(true);
+              }}
+              className="h-1.5 w-full cursor-pointer accent-[#d94235]"
+            />
+          </div>
         </div>
       )}
     </div>

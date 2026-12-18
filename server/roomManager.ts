@@ -94,6 +94,7 @@ export class RoomManager {
       doubleSealVariant: partialSettings?.doubleSealVariant ?? false,
       haopaiAsWanjian: partialSettings?.haopaiAsWanjian ?? false,
       aiSpeed: partialSettings?.aiSpeed ?? 'normal',
+      aiDifficulty: partialSettings?.aiDifficulty ?? 'normal',
     };
 
     const room: ManagedRoom = {
@@ -279,6 +280,9 @@ export class RoomManager {
     if (patch.aiSpeed !== undefined) {
       room.settings.aiSpeed = patch.aiSpeed;
     }
+    if (patch.aiDifficulty !== undefined) {
+      room.settings.aiDifficulty = patch.aiDifficulty;
+    }
 
     this.onRoomBroadcast(room);
     return true;
@@ -441,8 +445,9 @@ export class RoomManager {
       room.settings,
       this.ai,
       () => {
-        if (room.engine?.phase === 'game_over') {
+        if (room.engine?.phase === 'game_over' && room.status !== 'finished') {
           room.status = 'finished';
+          this.onRoomBroadcast(room);
         }
         this.onGameBroadcast(room);
       },
@@ -455,7 +460,12 @@ export class RoomManager {
 
   public returnToWaiting(roomCode: string, actorId: string): boolean {
     const room = this.getRoom(roomCode);
-    if (!room || room.hostId !== actorId) return false;
+    if (!room) return false;
+    // Allow host anytime, OR any seated player once the match has already finished!
+    const isHost = room.hostId === actorId;
+    const isSeatedFinished =
+      room.status === 'finished' && room.seats.some((s) => s.playerId === actorId);
+    if (!isHost && !isSeatedFinished) return false;
     room.engine?.destroy();
     room.engine = null;
     room.status = 'waiting';

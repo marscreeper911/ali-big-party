@@ -340,20 +340,32 @@ class StorybookFoleyEngine {
         break;
 
       case 'damage':
-        // Warm muffled drum thump + subtle wooden rattle
+        // Unmistakable tactile tabletop hit: crisp slap transient + deep wooden drum thump + descending resonance
         this.playFilteredNoise({
-          duration: 0.18,
-          freqStart: 420,
-          freqEnd: 95,
-          q: 1.3,
-          gainPeak: 0.55,
-          attack: 0.004,
+          duration: 0.08,
+          freqStart: 2400,
+          freqEnd: 520,
+          q: 1.0,
+          gainPeak: 0.65,
+          attack: 0.002,
+          pink: false,
+          filterType: 'bandpass',
+          sendReverb: true,
+        });
+        this.playFilteredNoise({
+          startOffset: 0.015,
+          duration: 0.22,
+          freqStart: 460,
+          freqEnd: 85,
+          q: 1.4,
+          gainPeak: 0.68,
+          attack: 0.003,
           pink: true,
           filterType: 'lowpass',
           sendReverb: true,
         });
-        this.playAcousticNote(102, 0, 0.22, 0.38, false);
-        this.playAcousticNote(78, 0.03, 0.24, 0.28, false);
+        this.playAcousticNote(118, 0, 0.24, 0.44, false);
+        this.playAcousticNote(82, 0.035, 0.28, 0.36, false);
         break;
 
       case 'heal':
@@ -421,6 +433,62 @@ class StorybookFoleyEngine {
 
 export const foleyAudio = new StorybookFoleyEngine();
 
+const BGM_URL = '/assets/audio/ali_dream_city_bgm.mp3';
+
+class StorybookBgmPlayer {
+  private audio: HTMLAudioElement | null = null;
+  private enabled = true;
+  private volume = 0.36;
+  private userUnlocked = false;
+
+  private ensureAudio(): HTMLAudioElement | null {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+    if (!this.audio) {
+      this.audio = new Audio(BGM_URL);
+      this.audio.loop = true;
+      this.audio.preload = 'auto';
+      this.audio.volume = this.enabled ? this.volume : 0;
+    }
+    return this.audio;
+  }
+
+  public unlockAndStart(): void {
+    this.userUnlocked = true;
+    this.syncPlayback();
+  }
+
+  public setEnabled(val: boolean): void {
+    this.enabled = val;
+    this.syncPlayback();
+  }
+
+  public setVolume(val: number): void {
+    this.volume = Math.min(1, Math.max(0, val));
+    const el = this.ensureAudio();
+    if (el) el.volume = this.enabled ? this.volume : 0;
+    if (this.volume > 0 && this.enabled && this.userUnlocked) {
+      this.syncPlayback();
+    }
+  }
+
+  private syncPlayback(): void {
+    const el = this.ensureAudio();
+    if (!el) return;
+    el.volume = this.enabled ? this.volume : 0;
+    if (this.enabled && this.volume > 0 && this.userUnlocked) {
+      if (el.paused) {
+        void el.play().catch(() => {
+          // Wait for next user gesture if autoplay was blocked
+        });
+      }
+    } else if (!el.paused) {
+      el.pause();
+    }
+  }
+}
+
+export const bgmPlayer = new StorybookBgmPlayer();
+
 export function useSound() {
   const [enabled, setEnabledState] = useState<boolean>(() => {
     try {
@@ -440,6 +508,24 @@ export function useSound() {
     }
   });
 
+  const [bgmEnabled, setBgmEnabledState] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('ali_bgm_enabled');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+
+  const [bgmVolume, setBgmVolumeState] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem('ali_bgm_volume');
+      return saved === null ? 0.36 : Number(saved);
+    } catch {
+      return 0.36;
+    }
+  });
+
   const initialized = useRef(false);
 
   useEffect(() => {
@@ -447,12 +533,18 @@ export function useSound() {
     foleyAudio.setVolume(volume);
   }, [enabled, volume]);
 
-  // Unlock browser AudioContext on first user interaction cleanly
+  useEffect(() => {
+    bgmPlayer.setEnabled(bgmEnabled);
+    bgmPlayer.setVolume(bgmVolume);
+  }, [bgmEnabled, bgmVolume]);
+
+  // Unlock browser AudioContext & BGM playback on first user interaction cleanly
   useEffect(() => {
     if (initialized.current) return;
     initialized.current = true;
     const unlockOnce = () => {
       foleyAudio.unlock();
+      bgmPlayer.unlockAndStart();
       window.removeEventListener('pointerdown', unlockOnce);
       window.removeEventListener('keydown', unlockOnce);
     };
@@ -480,9 +572,37 @@ export function useSound() {
     } catch {}
   }, []);
 
+  const setBgmEnabled = useCallback((v: boolean) => {
+    setBgmEnabledState(v);
+    bgmPlayer.unlockAndStart();
+    bgmPlayer.setEnabled(v);
+    try {
+      localStorage.setItem('ali_bgm_enabled', String(v));
+    } catch {}
+  }, []);
+
+  const setBgmVolume = useCallback((v: number) => {
+    setBgmVolumeState(v);
+    bgmPlayer.unlockAndStart();
+    bgmPlayer.setVolume(v);
+    try {
+      localStorage.setItem('ali_bgm_volume', String(v));
+    } catch {}
+  }, []);
+
   const play = useCallback((name: SoundEffectName) => {
     foleyAudio.play(name);
   }, []);
 
-  return { enabled, volume, setEnabled, setVolume, play };
+  return {
+    enabled,
+    volume,
+    setEnabled,
+    setVolume,
+    bgmEnabled,
+    bgmVolume,
+    setBgmEnabled,
+    setBgmVolume,
+    play,
+  };
 }

@@ -7,6 +7,7 @@ import {
   Copy,
   Eye,
   Lightbulb,
+  Lock,
   LogOut,
   Mic,
   ScrollText,
@@ -14,6 +15,7 @@ import {
   Shield,
   Sparkles,
   Swords,
+  Trash2,
   X,
   Zap,
 } from 'lucide-react';
@@ -44,8 +46,11 @@ import { Card3D } from './Card3D';
 import { CharacterSelectModal } from './CharacterSelectModal';
 import { CountdownBar } from './CountdownBar';
 import { HpCardStack } from './HpCardStack';
-import { PlayerSeat } from './PlayerSeat';
+import { MatchReviewModal } from './MatchReviewModal';
+import { PlayerSeat, type PrivatePlayerNote } from './PlayerSeat';
 import { VictoryModal } from './VictoryModal';
+
+const QUICK_PRIVATE_TAGS = ['像梦之城', '像巫师', '像封印', '疑似队友', '重点集火', '有魔法/闪'];
 
 interface GameTableProps {
   view: GameView;
@@ -53,8 +58,12 @@ interface GameTableProps {
   showPlayHints: boolean;
   soundEnabled: boolean;
   volume: number;
+  bgmEnabled: boolean;
+  bgmVolume: number;
   onToggleSound: (v: boolean) => void;
   onVolumeChange: (v: number) => void;
+  onToggleBgm: (v: boolean) => void;
+  onBgmVolumeChange: (v: number) => void;
   onPlaySound: (name: SoundEffectName) => void;
   onOpenRulebook: () => void;
   onOpenCodex: () => void;
@@ -103,8 +112,12 @@ export function GameTable({
   showPlayHints,
   soundEnabled,
   volume,
+  bgmEnabled,
+  bgmVolume,
   onToggleSound,
   onVolumeChange,
+  onToggleBgm,
+  onBgmVolumeChange,
   onPlaySound,
   onOpenRulebook,
   onOpenCodex,
@@ -133,6 +146,17 @@ export function GameTable({
   } | null>(null);
   const [showLogDrawer, setShowLogDrawer] = useState(false);
   const [skillBanner, setSkillBanner] = useState<{ id: string; text: string } | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [damagedIds, setDamagedIds] = useState<string[]>([]);
+  const [privateNotes, setPrivateNotes] = useState<Record<string, PrivatePlayerNote>>({});
+  const [noteMenu, setNoteMenu] = useState<{
+    playerId: string;
+    playerName: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [dealFlightKey, setDealFlightKey] = useState(0);
+  const [dealFlightCount, setDealFlightCount] = useState(0);
 
   const me = view.players.find((p) => p.playerId === view.viewerId);
   const opponents = useMemo(() => {
@@ -149,50 +173,194 @@ export function GameTable({
   const isMyPlayPhase = isMyTurn && view.phase === 'play' && !view.prompt;
   const inlinePrompt = view.prompt && !isModalPrompt(view.prompt) ? view.prompt : null;
 
-  // Trigger organic Foley sounds on incoming table events
+  // Trigger organic Foley sounds & hit-flash across ALL newly arrived events (never drops damage SFX!)
   const lastLogIdRef = useRef<string | null>(null);
   useEffect(() => {
-    const latest = view.logs[view.logs.length - 1];
-    if (!latest || latest.id === lastLogIdRef.current) return;
-    lastLogIdRef.current = latest.id;
+    if (view.logs.length === 0) return;
+    let newEvents = view.logs;
+    if (lastLogIdRef.current) {
+      const idx = view.logs.findIndex((l) => l.id === lastLogIdRef.current);
+      if (idx === view.logs.length - 1) return;
+      newEvents = idx >= 0 ? view.logs.slice(idx + 1) : view.logs.slice(-1);
+    } else {
+      newEvents = view.logs.slice(-1);
+    }
+    lastLogIdRef.current = view.logs[view.logs.length - 1].id;
 
-    switch (latest.kind) {
-      case 'play_card':
-        onPlaySound(
-          latest.card?.designId === 'basic_sha' || latest.card?.designId === 'skill_mimi'
-            ? 'cardPlayHeavy'
-            : 'cardPlay'
-        );
-        break;
-      case 'damage':
-        onPlaySound('damage');
-        break;
-      case 'heal':
-        onPlaySound('heal');
-        break;
-      case 'skill':
-        onPlaySound('skill');
-        setSkillBanner({ id: latest.id, text: latest.text });
-        break;
-      case 'judge':
-      case 'reveal':
-        onPlaySound('cardFlip');
-        break;
-      case 'draw':
-        onPlaySound('cardDeal');
-        break;
-      case 'equip':
-        onPlaySound('cardPlay');
-        break;
-      case 'system':
-        if (latest.text.includes('的回合') && latest.actorId === view.viewerId) {
-          onPlaySound('turnStart');
-        } else if (latest.text.includes('洗混')) {
-          onPlaySound('shuffle');
+    const playedSounds = new Set<SoundEffectName>();
+    const newlyDamaged: string[] = [];
+
+    for (const evt of newEvents) {
+      switch (evt.kind) {
+        case 'play_card': {
+          const s: SoundEffectName =
+            evt.card?.designId === 'basic_sha' || evt.card?.designId === 'skill_mimi'
+              ? 'cardPlayHeavy'
+              : 'cardPlay';
+          if (!playedSounds.has(s)) {
+            playedSounds.add(s);
+            onPlaySound(s);
+          }
+          break;
         }
-        break;
+        case 'damage':
+          if (!playedSounds.has('damage')) {
+            playedSounds.add('damage');
+            onPlaySound('damage');
+          }
+          if (evt.targetId) newlyDamaged.push(evt.targetId);
+          break;
+        case 'heal':
+          if (!playedSounds.has('heal')) {
+            playedSounds.add('heal');
+            onPlaySound('heal');
+          }
+          break;
+        case 'skill':
+          if (!playedSounds.has('skill')) {
+            playedSounds.add('skill');
+            onPlaySound('skill');
+          }
+          setSkillBanner({ id: evt.id, text: evt.text });
+          break;
+        case 'judge':
+        case 'reveal':
+          if (!playedSounds.has('cardFlip')) {
+            playedSounds.add('cardFlip');
+            onPlaySound('cardFlip');
+          }
+          break;
+        case 'draw':
+          if (!playedSounds.has('cardDeal')) {
+            playedSounds.add('cardDeal');
+            onPlaySound('cardDeal');
+          }
+          break;
+        case 'equip':
+          if (!playedSounds.has('cardPlay')) {
+            playedSounds.add('cardPlay');
+            onPlaySound('cardPlay');
+          }
+          break;
+        case 'system':
+          if (evt.text.includes('的回合') && evt.actorId === view.viewerId && !playedSounds.has('turnStart')) {
+            playedSounds.add('turnStart');
+            onPlaySound('turnStart');
+          } else if (evt.text.includes('洗混') && !playedSounds.has('shuffle')) {
+            playedSounds.add('shuffle');
+            onPlaySound('shuffle');
+          }
+          break;
+      }
+    }
+
+    if (newlyDamaged.length > 0) {
+      setDamagedIds((prev) => [...new Set([...prev, ...newlyDamaged])]);
+      const t = setTimeout(() => {
+        setDamagedIds((prev) => prev.filter((id) => !newlyDamaged.includes(id)));
+      }, 650);
+      return () => clearTimeout(t);
     }
   }, [view.logs, view.viewerId, onPlaySound]);
+
+  // Clear private notes when switching room or starting a fresh match
+  useEffect(() => {
+    setPrivateNotes({});
+    setNoteMenu(null);
+    setReviewOpen(false);
+  }, [view.roomCode]);
+
+  // Close private note menu on Escape
+  useEffect(() => {
+    if (!noteMenu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNoteMenu(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [noteMenu]);
+
+  // Track newly drawn cards into viewer's hand for silky deck-to-hand deal animation!
+  const prevHandIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const curIds = (me?.hand ?? []).map((c) => c.id);
+    if (prevHandIdsRef.current.size > 0) {
+      const added = curIds.filter((id) => !prevHandIdsRef.current.has(id));
+      if (added.length > 0) {
+        setDealFlightCount(Math.min(4, added.length));
+        setDealFlightKey((k) => k + 1);
+      }
+    }
+    prevHandIdsRef.current = new Set(curIds);
+  }, [me?.hand]);
+
+  // Clockwise Perimeter Ring Seating for Desktop (zero center overlap for 2-10 players!)
+  // Bottom (6 o'clock) = Me -> Left (bottom-to-top = 下家) -> Top (left-to-right) -> Right (top-to-bottom = 上家)
+  const ringSeats = useMemo(() => {
+    const n = opponents.length;
+    if (n <= 2) {
+      return { leftCol: [] as PlayerPublicView[], topRow: opponents, rightCol: [] as PlayerPublicView[] };
+    }
+    if (n <= 5) {
+      return {
+        leftCol: [opponents[0]],
+        topRow: opponents.slice(1, n - 1),
+        rightCol: [opponents[n - 1]],
+      };
+    }
+    // 6-9 opponents (7-10 players): 2 on left (bottom-up so opponents[0] sits bottom-left!), 2 on right (top-down), rest on top
+    return {
+      leftCol: [opponents[1], opponents[0]],
+      topRow: opponents.slice(2, n - 2),
+      rightCol: [opponents[n - 2], opponents[n - 1]],
+    };
+  }, [opponents]);
+
+  const getCardFlightOrigin = (actorId: string): { x: number; y: number } => {
+    if (actorId === view.viewerId) return { x: 0, y: 135 };
+    if (ringSeats.leftCol.some((p) => p.playerId === actorId)) return { x: -175, y: 10 };
+    if (ringSeats.rightCol.some((p) => p.playerId === actorId)) return { x: 175, y: 10 };
+    return { x: 0, y: -115 };
+  };
+
+  const openPrivateNoteMenu = (opp: PlayerPublicView, e: React.MouseEvent) => {
+    onPlaySound('click');
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
+    setNoteMenu({
+      playerId: opp.playerId,
+      playerName: opp.name,
+      x: Math.min(e.clientX, vw - 290),
+      y: Math.min(e.clientY, vh - 260),
+    });
+  };
+
+  const togglePrivateTag = (playerId: string, tag: string) => {
+    onPlaySound('click');
+    setPrivateNotes((prev) => {
+      const cur = prev[playerId] ?? { tags: [], customText: '' };
+      const tags = cur.tags.includes(tag)
+        ? cur.tags.filter((t) => t !== tag)
+        : [...cur.tags, tag];
+      return { ...prev, [playerId]: { ...cur, tags } };
+    });
+  };
+
+  const setPrivateCustomText = (playerId: string, customText: string) => {
+    setPrivateNotes((prev) => {
+      const cur = prev[playerId] ?? { tags: [], customText: '' };
+      return { ...prev, [playerId]: { ...cur, customText } };
+    });
+  };
+
+  const clearPrivateNote = (playerId: string) => {
+    onPlaySound('click');
+    setPrivateNotes((prev) => {
+      const next = { ...prev };
+      delete next[playerId];
+      return next;
+    });
+  };
 
   // Victory / Defeat fanfare
   const playedVictoryRef = useRef(false);
@@ -850,8 +1018,12 @@ export function GameTable({
           <AudioControl
             enabled={soundEnabled}
             volume={volume}
+            bgmEnabled={bgmEnabled}
+            bgmVolume={bgmVolume}
             onToggle={onToggleSound}
             onVolumeChange={onVolumeChange}
+            onToggleBgm={onToggleBgm}
+            onBgmVolumeChange={onBgmVolumeChange}
             onTestClick={() => onPlaySound('click')}
           />
         </div>
@@ -1500,405 +1672,324 @@ export function GameTable({
         )}
       </main>
 
-      {/* ---------- B. DESKTOP LANDSCAPE LAYOUT (>= 768px) ---------- */}
-      <main className="relative hidden md:flex flex-1 min-h-0 flex-col justify-between overflow-hidden px-4 py-1.5 xl:px-7 xl:py-2.5 2xl:px-10">
-        {/* 1. OPPONENTS RING */}
-        <section className="ali-scroll z-10 flex shrink-0 items-start gap-2.5 xl:gap-3.5 overflow-x-auto pb-1 sm:flex-wrap sm:justify-center sm:overflow-visible">
-          {opponents.map((opp) => {
-            const dist = me ? calcDistance(view.players, me.playerId, opp.playerId) : 1;
-            const isSelectable = targetConfig.validIds.has(opp.playerId);
-            const isSelected = selectedTargetIds.includes(opp.playerId);
-            return (
-              <PlayerSeat
-                key={opp.playerId}
-                player={opp}
-                distance={dist}
-                isCurrentTurn={view.currentTurnPlayerId === opp.playerId}
-                isWaiting={view.waitingForPlayerId === opp.playerId}
-                selectable={isSelectable}
-                selected={isSelected}
-                onSelect={() => toggleTargetSelection(opp.playerId)}
-                onInspectCard={(card, ownerName) => inspectGameCard(card, ownerName)}
-                onInspect={() => {
-                  if (opp.character) {
-                    onPlaySound('click');
-                    setZoomItem({
-                      title: `${opp.name} · ${opp.character.name}`,
-                      subtitle: `体力 ${opp.hp}/${opp.maxHp} · 距离 ${dist >= 99 ? '—' : dist} · 手牌 ${opp.handCount}`,
-                      image: opp.character.frontImage,
-                      desc: opp.character.skillDescription,
-                    });
-                  }
-                }}
-              />
-            );
-          })}
-        </section>
-
-        {/* 2. CENTER TABLE: Deck Pile + Enlarged Played Showcase + Live Play-by-Play Narrator */}
-        <section className="relative my-1 flex flex-1 flex-col items-center justify-center gap-2 overflow-hidden">
-          <div className="flex items-center justify-center gap-4 sm:gap-7">
-            {/* Draw Pile Stack */}
-            <div className="hidden md:flex flex-col items-center gap-1">
-              <div className="relative">
-                <Card3D frontImage="" backImage={CARD_BACKS.game} faceDown size="sm" />
-                <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#f5cc68] bg-[#2a170c] px-2.5 py-0.5 text-[11px] font-black text-[#ffe6a3]">
-                  牌堆 {view.drawPileCount}
-                </div>
-              </div>
-            </div>
-
-            {/* Active Played Cards Showcase (Enlarged + Conversion Explainer Tags!) */}
-            <div className="flex min-h-[146px] sm:min-h-[210px] xl:min-h-[245px] 2xl:min-h-[270px] min-w-[220px] sm:min-w-[380px] xl:min-w-[460px] items-center justify-center rounded-3xl border border-[#f5cc68]/25 bg-[#1e1008]/45 px-5 py-2.5 backdrop-blur-xs">
-              {view.recentPlayed.length === 0 ? (
-                <div className="text-center text-xs text-[#d6b47e]/80">
-                  <div className="font-storybook text-lg text-[#f3cf87]/85">阿狸梦之城牌桌</div>
-                  <div className="mt-0.5 text-xs">
-                    摸牌堆 {view.drawPileCount} 张 · 弃牌堆 {view.discardPileCount} 张
-                  </div>
-                </div>
-              ) : (
-                <div className="flex items-center justify-center -space-x-5 sm:-space-x-3">
-                  <AnimatePresence>
-                    {view.recentPlayed.slice(-4).map((item, idx) => (
-                      <motion.div
-                        key={item.id}
-                        initial={{ opacity: 0, y: 55, scale: 0.75, rotate: -10 }}
-                        animate={{ opacity: 1, y: 0, scale: 1, rotate: (idx - 1.5) * 3 }}
-                        exit={{ opacity: 0, scale: 0.7 }}
-                        transition={{ type: 'spring', stiffness: 250, damping: 20 }}
-                        className="relative flex flex-col items-center"
-                      >
-                        <Card3D
-                          frontImage={item.card.frontImage}
-                          gameCard={item.card}
-                          haopaiAsWanjian={view.settings.haopaiAsWanjian}
-                          size="sm"
-                          badgeText={item.label}
-                          onZoom={() =>
-                            setZoomItem({
-                              title: `${item.card.name}（${item.card.suitSymbol}${item.card.rank}）`,
-                              subtitle: `${item.actorName}${item.targetName ? ` → ${item.targetName}` : ''}${item.label ? ` · ${item.label}` : ''}`,
-                              image: getEffectiveCardImage(item.card, view.settings.haopaiAsWanjian),
-                              desc: getEffectiveCardDescription(item.card, view.settings.haopaiAsWanjian),
-                              gameCard: item.card,
-                            })
-                          }
-                        />
-                        <span className="mt-1 rounded-full bg-black/80 px-2 py-0.5 text-[10px] font-bold text-[#ffe6a3] whitespace-nowrap">
-                          {item.actorName}
-                          {item.targetName && item.targetName !== item.actorName
-                            ? ` → ${item.targetName}`
-                            : ''}
-                        </span>
-                      </motion.div>
-                    ))}
-                  </AnimatePresence>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* LIVE PLAY-BY-PLAY NARRATOR & CONVERSION EXPLAINER */}
-          <div className="w-full max-w-2xl xl:max-w-4xl rounded-2xl border border-[#f5cc68]/35 bg-[#231209]/82 px-3.5 py-2 xl:px-4 xl:py-2.5 shadow-lg backdrop-blur-sm">
-            <div className="flex items-start gap-2">
-              <div className="mt-0.5 flex shrink-0 items-center gap-1 rounded-full bg-[#cc3628]/85 px-2 py-0.5 text-[10px] font-black text-white">
-                <Mic className="h-3 w-3" />
-                旁白解说
-              </div>
-              <div className="min-w-0 flex-1 space-y-0.5 text-xs">
-                {liveNarrations.map((evt, idx) => {
-                  const isNewest = idx === liveNarrations.length - 1;
-                  return (
-                    <motion.div
-                      key={evt.id}
-                      initial={isNewest ? { opacity: 0, y: 6 } : false}
-                      animate={{ opacity: isNewest ? 1 : 0.62, y: 0 }}
-                      className={`truncate ${
-                        isNewest ? 'font-bold text-[#fff3cc]' : 'text-[11px] text-[#d6b785]'
-                      }`}
-                      title={evt.text}
-                    >
-                      {evt.text}
-                    </motion.div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Last Judge / Peek / Waiting / Optional Hint Pills */}
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            {view.lastJudgeDisplay && Date.now() - view.lastJudgeDisplay.timestamp < 5500 && (
-              <div className="flex items-center gap-1.5 rounded-full border border-[#f5cc68] bg-[#2a170c]/90 px-3 py-0.5 text-xs font-bold text-[#ffe7a8]">
-                <Zap className="h-3.5 w-3.5 text-[#f7cf60]" />
-                {view.lastJudgeDisplay.playerName}「{view.lastJudgeDisplay.reason}」判定：
-                {view.lastJudgeDisplay.card.suitSymbol}
-                {view.lastJudgeDisplay.card.rank} {view.lastJudgeDisplay.card.name}
-              </div>
-            )}
-
-            {view.peekedCards && view.peekedCards.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 rounded-full border border-sky-300/60 bg-sky-950/90 px-3 py-0.5 text-xs">
-                <Eye className="h-3.5 w-3.5 text-sky-300" />
-                {view.peekedCards.map((pk, idx) => (
-                  <span key={idx} className="font-bold text-sky-100">
-                    {pk.targetName}: 【{pk.card.name} {pk.card.suitSymbol}
-                    {pk.card.rank}】
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {view.waitingMessage && !view.prompt && (
-              <div className="animate-pulse rounded-full border border-[#f5cc68]/50 bg-[#3a2212]/90 px-3.5 py-0.5 text-xs font-bold text-[#ffe59e]">
-                ⏳ {view.waitingMessage}
-              </div>
-            )}
-
-            {showPlayHints && hints.tip && (
-              <div className="flex items-center gap-1.5 rounded-full border border-[#f7cf60] bg-[#4a2b10]/92 px-3 py-0.5 text-xs font-semibold text-[#fff1c2]">
-                <Lightbulb className="h-3.5 w-3.5 shrink-0 text-[#f7cf60]" />
-                <span>{hints.tip}</span>
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* 3. BOTTOM PLAYER DASHBOARD & CLIP-FREE ENLARGED FANNED HAND */}
-        {me && (
-          <section className="z-20 shrink-0 rounded-t-3xl border-t-2 border-[#e5b357]/60 bg-gradient-to-b from-[#331c10]/95 to-[#1f1008]/98 px-2.5 pb-2 pt-2 shadow-[0_-10px_30px_rgba(0,0,0,0.55)] sm:px-4">
-            {/* Inline Action / Prompt Control Strip */}
-            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-              {inlinePrompt ? (
-                <div
-                  className={`flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border-2 px-3.5 py-2 ${
-                    inlinePrompt.type === 'respond_mofa'
-                      ? 'border-purple-400 bg-[#331747] shadow-[0_0_20px_rgba(168,85,247,0.35)]'
-                      : 'border-[#f5cc68] bg-[#522414]'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-xs sm:text-sm xl:text-base font-black text-[#fff0c2]">
-                      {inlinePrompt.type === 'respond_mofa' ? '✨ 魔法抵消询问：' : '⚡ '}
-                      {inlinePrompt.message}
-                    </span>
-                    <CountdownBar
-                      deadlineAt={inlinePrompt.timeoutAt ?? view.actionDeadlineAt}
-                      durationMs={view.actionDurationMs ?? 25000}
-                      compact
-                    />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={
-                        selectedCardIds.length === 0 ||
-                        (inlinePrompt.type === 'choose_discard' &&
-                          selectedCardIds.length < (inlinePrompt.requiredCount ?? 1)) ||
-                        (inlinePrompt.type === 'choose_weapon_effect' &&
-                          inlinePrompt.weaponName === '金斧头' &&
-                          selectedCardIds.length < 2) ||
-                        (inlinePrompt.type === 'choose_feixiang_redirect' &&
-                          selectedTargetIds.length < 1)
-                      }
-                      onClick={() => {
-                        onPlaySound('cardPlay');
-                        onRespondPrompt({
-                          promptId: inlinePrompt.id,
-                          accept: true,
-                          cardIds: selectedCardIds,
-                          targetIds: selectedTargetIds,
-                        });
-                      }}
-                      className="ali-btn-primary flex items-center gap-1 rounded-xl px-4 py-1.5 text-xs xl:text-sm font-black"
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                      {inlinePrompt.type === 'respond_mofa'
-                        ? `打出魔法抵消（${selectedCardIds.length}）`
-                        : `确认打出（${selectedCardIds.length}）`}
-                    </button>
-                    {inlinePrompt.optional && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onPlaySound('click');
-                          onRespondPrompt({ promptId: inlinePrompt.id, accept: false });
-                        }}
-                        className={
-                          inlinePrompt.type === 'respond_mofa'
-                            ? 'ali-btn-gold flex items-center gap-1 rounded-xl px-4 py-1.5 text-xs xl:text-sm font-black'
-                            : 'flex items-center gap-1 rounded-xl border border-[#f5cc68]/60 bg-[#2d170c] px-3.5 py-1.5 text-xs font-bold text-[#f3d49b] hover:bg-[#462514]'
-                        }
-                      >
-                        <X className="h-3.5 w-3.5" />
-                        {inlinePrompt.type === 'respond_mofa' ? '不抵消（跳过）' : '放弃响应'}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ) : isMyPlayPhase ? (
-                <div className="flex w-full flex-wrap items-center justify-between gap-2">
-                  {/* Character Active & Passive Skills Strip */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    {activeSkillButtons.map((btn) => {
-                      const active = btn.mode !== null && specialMode === btn.mode;
-                      return (
-                        <button
-                          key={btn.label}
-                          type="button"
-                          title={btn.desc}
-                          onClick={() => {
-                            onPlaySound('skill');
-                            if (btn.instant) {
-                              btn.instant();
-                            } else {
-                              setSelectedCardIds([]);
-                              setSelectedTargetIds([]);
-                              setSpecialMode(active ? null : btn.mode);
-                            }
-                          }}
-                          className={`flex items-center gap-1.5 rounded-xl border-2 px-3.5 py-1.5 text-xs xl:text-sm font-black shadow-lg transition ${
-                            active
-                              ? 'border-[#fff2a6] bg-[#e03828] text-white ring-2 ring-[#ffe17d]/80 scale-[1.03]'
-                              : 'border-[#ffd45c] bg-gradient-to-r from-[#8f2d18] to-[#b5481a] text-[#fff6cf] hover:brightness-110 hover:scale-[1.02]'
-                          }`}
-                        >
-                          <Sparkles className="h-4 w-4 text-[#ffe27a]" />
-                          发动技能：{btn.label}
-                        </button>
-                      );
-                    })}
-                    {activeSkillButtons.length === 0 && me.character && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onPlaySound('click');
-                          setZoomItem({
-                            title: `${me.character!.name}（我的武将技能）`,
-                            subtitle: `体力 ${me.hp}/${me.maxHp} · 身份：${myRole?.name ?? ''}`,
-                            image: me.character!.frontImage,
-                            desc: me.character!.skillDescription,
-                          });
-                        }}
-                        className="flex items-center gap-1.5 rounded-xl border border-[#f7cf60]/75 bg-[#4a2614]/95 px-3 py-1.5 text-xs font-black text-[#ffe7a3] hover:bg-[#61331b]"
-                      >
-                        <Zap className="h-3.5 w-3.5 text-[#ffd45c]" />
-                        我的被动技：【{me.character.name}】· 点此查看说明
-                      </button>
-                    )}
-                    {specialMode && (
-                      <span className="text-xs font-bold text-[#ffd873]">
-                        👉 {activeSkillButtons.find((b) => b.mode === specialMode)?.desc}
-                      </span>
-                    )}
-                    {!specialMode && primarySelectedCard && targetConfig.needed > 0 && (
-                      <span className="text-xs font-bold text-[#ffd873]">
-                        👉 请点击上方高亮的对手选择目标（已选 {selectedTargetIds.length}/{targetConfig.needed}）
-                      </span>
-                    )}
-                    {!specialMode &&
-                      primarySelectedCard &&
-                      primarySelectedCard.designId === 'basic_sha' &&
-                      targetConfig.validIds.size === 0 && (
-                        <span className="text-xs font-bold text-rose-300">
-                          ⚠️ 当前攻击范围（{getAttackRange(me)}）内没有可攻击目标，可先装备武器或-1道具！
-                        </span>
-                      )}
-                  </div>
-
-                  {/* Play Confirm & End Turn Buttons + Live Turn Countdown */}
-                  <div className="ml-auto flex items-center gap-2">
-                    <CountdownBar
-                      deadlineAt={view.actionDeadlineAt}
-                      durationMs={view.actionDurationMs ?? 60000}
-                      compact
-                    />
-                    {(selectedCardIds.length > 0 || specialMode) && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={!canConfirmPlay}
-                          onClick={handleConfirmPlay}
-                          className="ali-btn-primary flex items-center gap-1 rounded-xl px-4 py-1.5 text-xs sm:text-sm font-black"
-                        >
-                          <Check className="h-4 w-4" />
-                          确认出牌
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onPlaySound('click');
-                            setSelectedCardIds([]);
-                            setSelectedTargetIds([]);
-                            setSpecialMode(null);
-                          }}
-                          className="rounded-xl border border-[#c99542]/60 bg-[#2a170c] px-2.5 py-1.5 text-xs font-bold text-[#e7ca96]"
-                        >
-                          取消
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onPlaySound('click');
-                        onEndPlayPhase();
-                      }}
-                      className="ali-btn-gold rounded-xl px-4 py-1.5 text-xs sm:text-sm font-black"
-                    >
-                      结束出牌
-                    </button>
-                  </div>
-                </div>
-              ) : me.aiTakeover ? (
-                <div className="flex w-full items-center justify-between gap-2 rounded-xl border border-amber-400/70 bg-amber-950/85 px-3 py-1.5 text-xs">
-                  <span className="flex items-center gap-1.5 font-bold text-amber-100">
-                    <Bot className="h-4 w-4" />
-                    当前处于 AI 自动托管状态，AI 正在替你出牌
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
+      {/* ---------- B. DESKTOP LANDSCAPE LAYOUT (>= 768px): CLOCKWISE PERIMETER RING + 2-BLOCK SPLIT DOCK ---------- */}
+      <main className="relative hidden md:flex flex-1 min-h-0 flex-col justify-between gap-1.5 overflow-hidden px-3 py-1.5 xl:px-6 xl:py-2 2xl:px-9">
+        {/* 1. TOP OPPONENTS ROW (Single clean row, never wraps onto center pile!) */}
+        {ringSeats.topRow.length > 0 && (
+          <section className="z-10 flex shrink-0 items-start justify-center gap-2 xl:gap-3">
+            {ringSeats.topRow.map((opp) => {
+              const dist = me ? calcDistance(view.players, me.playerId, opp.playerId) : 1;
+              const isSelectable = targetConfig.validIds.has(opp.playerId);
+              const isSelected = selectedTargetIds.includes(opp.playerId);
+              return (
+                <PlayerSeat
+                  key={opp.playerId}
+                  player={opp}
+                  distance={dist}
+                  compact={opponents.length >= 4}
+                  isCurrentTurn={view.currentTurnPlayerId === opp.playerId}
+                  isWaiting={view.waitingForPlayerId === opp.playerId}
+                  selectable={isSelectable}
+                  selected={isSelected}
+                  justDamaged={damagedIds.includes(opp.playerId)}
+                  privateNote={privateNotes[opp.playerId]}
+                  onSelect={() => toggleTargetSelection(opp.playerId)}
+                  onInspectCard={(card, ownerName) => inspectGameCard(card, ownerName)}
+                  onRightClick={(e) => openPrivateNoteMenu(opp, e)}
+                  onInspect={() => {
+                    if (opp.character) {
                       onPlaySound('click');
-                      onToggleAiTakeover(false);
-                    }}
-                    className="ali-btn-gold rounded-xl px-3.5 py-1 text-xs font-black"
-                  >
-                    取消托管 · 恢复手动操作
-                  </button>
-                </div>
-              ) : (
-                <div className="flex w-full items-center justify-between gap-2 text-xs text-[#e5c998]">
-                  <span>
-                    {me.alive
-                      ? `当前为 ${currentActor?.name ?? ''} 的回合（${PHASE_LABELS[view.phase] ?? ''}）`
-                      : '你已阵亡，正在观战中...'}
-                  </span>
-                  {!me.alive ? (
-                    <button
-                      type="button"
-                      onClick={() => {
+                      setZoomItem({
+                        title: `${opp.name} · ${opp.character.name}`,
+                        subtitle: `体力 ${opp.hp}/${opp.maxHp} · 距离 ${dist >= 99 ? '—' : dist} · 手牌 ${opp.handCount}`,
+                        image: opp.character.frontImage,
+                        desc: opp.character.skillDescription,
+                      });
+                    }
+                  }}
+                />
+              );
+            })}
+          </section>
+        )}
+
+        {/* 2. MIDDLE 3-COLUMN BAND: LEFT WING (下家) | CENTER DECK & PLAYED STAGE | RIGHT WING (上家) */}
+        <section className="relative z-10 flex flex-1 min-h-0 items-center justify-between gap-2 xl:gap-4">
+          {/* Left Wing (clockwise after me: bottom-left is immediate 下家!) */}
+          {ringSeats.leftCol.length > 0 && (
+            <div className="flex shrink-0 flex-col justify-center gap-2.5">
+              {ringSeats.leftCol.map((opp) => {
+                const dist = me ? calcDistance(view.players, me.playerId, opp.playerId) : 1;
+                const isSelectable = targetConfig.validIds.has(opp.playerId);
+                const isSelected = selectedTargetIds.includes(opp.playerId);
+                return (
+                  <PlayerSeat
+                    key={opp.playerId}
+                    player={opp}
+                    distance={dist}
+                    compact={opponents.length >= 4}
+                    isCurrentTurn={view.currentTurnPlayerId === opp.playerId}
+                    isWaiting={view.waitingForPlayerId === opp.playerId}
+                    selectable={isSelectable}
+                    selected={isSelected}
+                    justDamaged={damagedIds.includes(opp.playerId)}
+                    privateNote={privateNotes[opp.playerId]}
+                    onSelect={() => toggleTargetSelection(opp.playerId)}
+                    onInspectCard={(card, ownerName) => inspectGameCard(card, ownerName)}
+                    onRightClick={(e) => openPrivateNoteMenu(opp, e)}
+                    onInspect={() => {
+                      if (opp.character) {
                         onPlaySound('click');
-                        onLeave();
-                      }}
-                      className="ali-btn-gold rounded-xl px-4 py-1 text-xs font-black"
-                    >
-                      退出观战 · 返回大厅
-                    </button>
-                  ) : (
-                    <span className="text-[11px] text-[#c8a774]">
-                      攻击范围 {getAttackRange(me)} · 手牌 {myHand.length} 张
+                        setZoomItem({
+                          title: `${opp.name} · ${opp.character.name}`,
+                          subtitle: `体力 ${opp.hp}/${opp.maxHp} · 距离 ${dist >= 99 ? '—' : dist} · 手牌 ${opp.handCount}`,
+                          image: opp.character.frontImage,
+                          desc: opp.character.skillDescription,
+                        });
+                      }
+                    }}
+                  />
+                );
+              })}
+            </div>
+          )}
+
+          {/* Center Tabletop: Draw Pile + Silky Directional Played Cards Showcase */}
+          <div className="relative flex flex-1 min-w-0 flex-col items-center justify-center gap-2">
+            {/* Silky Deck-to-Hand Deal Flight Animation */}
+            <AnimatePresence>
+              {dealFlightKey > 0 && dealFlightCount > 0 && (
+                <div
+                  key={`deal-burst-${dealFlightKey}`}
+                  className="pointer-events-none absolute left-1/2 top-1/2 z-30 -translate-x-1/2 -translate-y-1/2"
+                >
+                  {Array.from({ length: dealFlightCount }).map((_, idx) => (
+                    <motion.img
+                      key={idx}
+                      src={CARD_BACKS.game}
+                      alt=""
+                      initial={{ opacity: 0.95, x: -90, y: -12, scale: 0.52, rotate: -14 + idx * 6 }}
+                      animate={{ opacity: 0, x: (idx - (dealFlightCount - 1) / 2) * 34, y: 230, scale: 0.85, rotate: 0 }}
+                      transition={{ duration: 0.52, delay: idx * 0.065, ease: [0.22, 1, 0.36, 1] }}
+                      className="absolute h-24 w-16 rounded-lg border border-[#f5cc68] shadow-xl"
+                    />
+                  ))}
+                </div>
+              )}
+            </AnimatePresence>
+
+            <div className="flex items-center justify-center gap-4 xl:gap-6">
+              {/* Draw Pile Stack */}
+              <div className="flex shrink-0 flex-col items-center gap-1">
+                <div className="relative">
+                  <Card3D frontImage="" backImage={CARD_BACKS.game} faceDown size="sm" />
+                  <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#f5cc68] bg-[#2a170c] px-2.5 py-0.5 text-[11px] font-black text-[#ffe6a3] shadow">
+                    牌堆 {view.drawPileCount}
+                  </div>
+                </div>
+              </div>
+
+              {/* Active Played Cards Showcase (Directional Silky Flight + Conversion Explainer Tags!) */}
+              <div className="flex min-h-[168px] lg:min-h-[192px] xl:min-h-[222px] min-w-[280px] lg:min-w-[360px] xl:min-w-[440px] items-center justify-center rounded-3xl border border-[#f5cc68]/30 bg-[#1e1008]/50 px-5 py-2.5 backdrop-blur-xs shadow-inner">
+                {view.recentPlayed.length === 0 ? (
+                  <div className="text-center text-xs text-[#d6b47e]/85">
+                    <div className="font-storybook text-lg xl:text-xl text-[#f3cf87]">阿狸梦之城牌桌</div>
+                    <div className="mt-1 text-xs">
+                      摸牌堆 {view.drawPileCount} 张 · 弃牌堆 {view.discardPileCount} 张
+                    </div>
+                    <div className="mt-1 text-[10px] text-[#c7a16b]/85">
+                      提示：右键任意对手卡片可记录仅自己可见的身份猜测标记
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-center -space-x-3 xl:-space-x-2">
+                    <AnimatePresence mode="popLayout">
+                      {view.recentPlayed.slice(-4).map((item, idx) => {
+                        const origin = getCardFlightOrigin(item.actorId);
+                        return (
+                          <motion.div
+                            key={item.id}
+                            initial={{
+                              opacity: 0,
+                              x: origin.x,
+                              y: origin.y,
+                              scale: 0.72,
+                              rotate: origin.x < 0 ? -16 : origin.x > 0 ? 16 : -8,
+                            }}
+                            animate={{
+                              opacity: 1,
+                              x: 0,
+                              y: 0,
+                              scale: 1,
+                              rotate: (idx - 1.5) * 2.5,
+                            }}
+                            exit={{ opacity: 0, scale: 0.72, y: -24 }}
+                            transition={{ type: 'spring', stiffness: 210, damping: 23, mass: 0.85 }}
+                            className="relative flex flex-col items-center"
+                          >
+                            <Card3D
+                              frontImage={item.card.frontImage}
+                              gameCard={item.card}
+                              haopaiAsWanjian={view.settings.haopaiAsWanjian}
+                              size="sm"
+                              badgeText={item.label}
+                              onZoom={() =>
+                                setZoomItem({
+                                  title: `${item.card.name}（${item.card.suitSymbol}${item.card.rank}）`,
+                                  subtitle: `${item.actorName}${item.targetName ? ` → ${item.targetName}` : ''}${item.label ? ` · ${item.label}` : ''}`,
+                                  image: getEffectiveCardImage(item.card, view.settings.haopaiAsWanjian),
+                                  desc: getEffectiveCardDescription(item.card, view.settings.haopaiAsWanjian),
+                                  gameCard: item.card,
+                                })
+                              }
+                            />
+                            <span className="mt-1 rounded-full bg-black/80 px-2 py-0.5 text-[10px] font-bold text-[#ffe6a3] whitespace-nowrap">
+                              {item.actorName}
+                              {item.targetName && item.targetName !== item.actorName
+                                ? ` → ${item.targetName}`
+                                : ''}
+                            </span>
+                          </motion.div>
+                        );
+                      })}
+                    </AnimatePresence>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Last Judge / Peek / Waiting / Optional Hint Pills */}
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {view.lastJudgeDisplay && Date.now() - view.lastJudgeDisplay.timestamp < 5500 && (
+                <div className="flex items-center gap-1.5 rounded-full border border-[#f5cc68] bg-[#2a170c]/92 px-3 py-0.5 text-xs font-bold text-[#ffe7a8]">
+                  <Zap className="h-3.5 w-3.5 text-[#f7cf60]" />
+                  {view.lastJudgeDisplay.playerName}「{view.lastJudgeDisplay.reason}」判定：
+                  {view.lastJudgeDisplay.card.suitSymbol}
+                  {view.lastJudgeDisplay.card.rank} {view.lastJudgeDisplay.card.name}
+                </div>
+              )}
+
+              {view.peekedCards && view.peekedCards.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 rounded-full border border-sky-300/60 bg-sky-950/92 px-3 py-0.5 text-xs">
+                  <Eye className="h-3.5 w-3.5 text-sky-300" />
+                  {view.peekedCards.map((pk, idx) => (
+                    <span key={idx} className="font-bold text-sky-100">
+                      {pk.targetName}: 【{pk.card.name} {pk.card.suitSymbol}
+                      {pk.card.rank}】
                     </span>
-                  )}
+                  ))}
+                </div>
+              )}
+
+              {view.waitingMessage && !view.prompt && (
+                <div className="animate-pulse rounded-full border border-[#f5cc68]/50 bg-[#3a2212]/90 px-3.5 py-0.5 text-xs font-bold text-[#ffe59e]">
+                  ⏳ {view.waitingMessage}
+                </div>
+              )}
+
+              {showPlayHints && hints.tip && (
+                <div className="flex items-center gap-1.5 rounded-full border border-[#f7cf60] bg-[#4a2b10]/92 px-3 py-0.5 text-xs font-semibold text-[#fff1c2]">
+                  <Lightbulb className="h-3.5 w-3.5 shrink-0 text-[#f7cf60]" />
+                  <span>{hints.tip}</span>
                 </div>
               )}
             </div>
+          </div>
 
-            {/* Bottom Main Row: Self Info + Generous-Headroom Fanned Hand */}
-            <div className="flex flex-col gap-2 md:flex-row md:items-end">
-              {/* Self Character + Role + Physical HP Card + Equipment */}
-              <div className="flex shrink-0 items-center gap-2.5 rounded-2xl border border-[#d79c3a]/50 bg-[#26140b]/88 p-2">
+          {/* Right Wing (clockwise before me: bottom-right is immediate 上家!) */}
+          {ringSeats.rightCol.length > 0 && (
+            <div className="flex shrink-0 flex-col justify-center gap-2.5">
+              {ringSeats.rightCol.map((opp) => {
+                const dist = me ? calcDistance(view.players, me.playerId, opp.playerId) : 1;
+                const isSelectable = targetConfig.validIds.has(opp.playerId);
+                const isSelected = selectedTargetIds.includes(opp.playerId);
+                return (
+                  <PlayerSeat
+                    key={opp.playerId}
+                    player={opp}
+                    distance={dist}
+                    compact={opponents.length >= 4}
+                    isCurrentTurn={view.currentTurnPlayerId === opp.playerId}
+                    isWaiting={view.waitingForPlayerId === opp.playerId}
+                    selectable={isSelectable}
+                    selected={isSelected}
+                    justDamaged={damagedIds.includes(opp.playerId)}
+                    privateNote={privateNotes[opp.playerId]}
+                    onSelect={() => toggleTargetSelection(opp.playerId)}
+                    onInspectCard={(card, ownerName) => inspectGameCard(card, ownerName)}
+                    onRightClick={(e) => openPrivateNoteMenu(opp, e)}
+                    onInspect={() => {
+                      if (opp.character) {
+                        onPlaySound('click');
+                        setZoomItem({
+                          title: `${opp.name} · ${opp.character.name}`,
+                          subtitle: `体力 ${opp.hp}/${opp.maxHp} · 距离 ${dist >= 99 ? '—' : dist} · 手牌 ${opp.handCount}`,
+                          image: opp.character.frontImage,
+                          desc: opp.character.skillDescription,
+                        });
+                      }
+                    }}
+                  />
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* 3. BOTTOM 2-BLOCK SPLIT DOCK: [Left: Live Narrator + Compact Self Box] | [Right: Action Bar + Silky Hand Fan] */}
+        {me && (
+          <section className="z-20 flex shrink-0 items-stretch gap-3">
+            {/* LEFT BLOCK: Always-Visible Live Narrator (top) + Compact Self Identity/HP/Equip Card (bottom) */}
+            <div className="flex w-[274px] xl:w-[318px] shrink-0 flex-col justify-between gap-2">
+              {/* Live Play-by-Play Narrator (never covered, right above your identity card!) */}
+              <button
+                type="button"
+                onClick={() => {
+                  onPlaySound('click');
+                  setShowLogDrawer(true);
+                }}
+                title="点击展开完整对局战报"
+                className="flex flex-1 flex-col justify-center rounded-2xl border border-[#f5cc68]/45 bg-[#231209]/92 px-3 py-2 text-left shadow-lg backdrop-blur-sm transition hover:border-[#ffd45c]"
+              >
+                <div className="mb-1 flex items-center justify-between gap-1.5">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#cc3628]/90 px-2 py-0.5 text-[10px] font-black text-white">
+                    <Mic className="h-3 w-3" />
+                    旁白解说
+                  </span>
+                  <span className="text-[10px] font-bold text-[#c7a16b]">点看战报</span>
+                </div>
+                <div className="space-y-0.5 text-[11px] xl:text-xs">
+                  {liveNarrations.map((evt, idx) => {
+                    const isNewest = idx === liveNarrations.length - 1;
+                    return (
+                      <div
+                        key={evt.id}
+                        className={`truncate ${
+                          isNewest ? 'font-bold text-[#fff3cc]' : 'text-[10px] xl:text-[11px] text-[#cbb082]'
+                        }`}
+                        title={evt.text}
+                      >
+                        {evt.text}
+                      </div>
+                    );
+                  })}
+                </div>
+              </button>
+
+              {/* Compact Self Identity + Character + Physical HP + Clickable Equips */}
+              <motion.div
+                animate={
+                  damagedIds.includes(me.playerId)
+                    ? { x: [0, -7, 7, -4, 4, 0] }
+                    : { x: 0 }
+                }
+                transition={{ duration: 0.36 }}
+                className={`flex shrink-0 items-center gap-2.5 rounded-2xl border-2 p-2 shadow-lg transition-colors ${
+                  damagedIds.includes(me.playerId)
+                    ? 'border-rose-400 bg-rose-950/90 ring-2 ring-rose-500/80'
+                    : 'border-[#d79c3a]/65 bg-[#26140b]/94'
+                }`}
+              >
                 <button
                   type="button"
                   onClick={() => {
@@ -1912,7 +2003,8 @@ export function GameTable({
                       });
                     }
                   }}
-                  className="relative h-24 w-[68px] sm:h-28 sm:w-20 shrink-0 overflow-hidden rounded-xl border-2 border-[#f5cc68] shadow-md transition hover:scale-105"
+                  title="点击放大查看我的武将技能"
+                  className="relative h-24 w-[68px] shrink-0 overflow-hidden rounded-xl border-2 border-[#f5cc68] shadow-md transition hover:scale-105"
                 >
                   <img
                     src={me.character ? me.character.frontImage : CARD_BACKS.character}
@@ -1920,7 +2012,7 @@ export function GameTable({
                     className="h-full w-full object-cover"
                   />
                   {myRole && (
-                    <span className="absolute bottom-0 inset-x-0 bg-[#cc3628]/92 py-0.5 text-center text-[11px] font-black text-white">
+                    <span className="absolute bottom-0 inset-x-0 bg-[#cc3628]/92 py-0.5 text-center text-[10px] font-black text-white">
                       {myRole.name}
                     </span>
                   )}
@@ -1928,11 +2020,18 @@ export function GameTable({
 
                 <HpCardStack hp={me.hp} maxHp={me.maxHp} />
 
-                <div className="flex flex-col gap-1 min-w-[96px] max-w-[155px]">
-                  <div className="font-storybook text-base sm:text-lg text-[#ffe5a0] truncate">
-                    {me.character?.name ?? me.name}
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <div className="flex items-center gap-1">
+                    <span className="rounded bg-[#1a0e07] px-1 py-0.5 text-[9px] font-black text-[#e5be72]">
+                      #{me.seatIndex + 1}
+                    </span>
+                    <span className="font-storybook truncate text-base xl:text-lg text-[#ffe5a0]">
+                      {me.character?.name ?? me.name}
+                    </span>
                   </div>
-                  <div className="text-[10px] text-[#c8a774]">攻击范围 {getAttackRange(me)}</div>
+                  <div className="text-[10px] text-[#c8a774]">
+                    攻击范围 {getAttackRange(me)} · 手牌 {myHand.length}
+                  </div>
                   <div className="flex flex-wrap gap-1">
                     {me.equipment.weapon && (
                       <button
@@ -2029,66 +2128,304 @@ export function GameTable({
                     ))}
                   </div>
                 </div>
-              </div>
+              </motion.div>
+            </div>
 
-              {/* Fanned Hand Cards with ZERO Top Clipping (generous pt-12 headroom!) */}
-              <div className="ali-scroll flex flex-1 items-end overflow-x-auto overflow-y-hidden pb-1.5 pt-12 -mt-7 px-3">
-                <div className="mx-auto flex items-end -space-x-5 sm:-space-x-6 md:-space-x-7">
-                  {myHand.map((card, idx) => {
-                    const isSel = selectedCardIds.includes(card.id);
-                    const isHinted = showPlayHints && hints.playableCardIds.includes(card.id);
-                    const meta = getHandCardMeta(card);
-                    const mid = (myHand.length - 1) / 2;
-                    const fanAngle = Math.max(-9, Math.min(9, (idx - mid) * 2.0));
-                    const fanOffsetY = Math.abs(idx - mid) * 2.0;
-                    return (
-                      <motion.div
-                        key={card.id}
-                        layout
-                        initial={{ opacity: 0, y: 36, scale: 0.88 }}
-                        animate={{
-                          opacity: 1,
-                          y: isSel ? -20 : fanOffsetY,
-                          rotate: isSel ? 0 : fanAngle,
-                          scale: 1,
-                          zIndex: isSel ? 30 : idx + 1,
-                        }}
-                        whileHover={
-                          meta.disabled ? undefined : { y: -24, rotate: 0, scale: 1.06, zIndex: 40 }
+            {/* RIGHT BLOCK: Click-Safe Action Strip (z-30, ZERO overlap!) + Silky Fanned Hand Cards */}
+            <div className="flex flex-1 min-w-0 flex-col justify-between rounded-t-3xl border-t-2 border-x border-[#e5b357]/60 bg-gradient-to-b from-[#331c10]/96 to-[#1f1008]/98 px-4 pt-2.5 pb-2 shadow-[0_-10px_30px_rgba(0,0,0,0.55)]">
+              {/* Inline Action / Prompt Control Strip (strictly z-30, never intercepted by hand cards!) */}
+              <div className="relative z-30 flex shrink-0 flex-wrap items-center justify-between gap-2 pb-1">
+                {inlinePrompt ? (
+                  <div
+                    className={`flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border-2 px-3.5 py-2 ${
+                      inlinePrompt.type === 'respond_mofa'
+                        ? 'border-purple-400 bg-[#331747] shadow-[0_0_20px_rgba(168,85,247,0.35)]'
+                        : 'border-[#f5cc68] bg-[#522414]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-xs sm:text-sm xl:text-base font-black text-[#fff0c2]">
+                        {inlinePrompt.type === 'respond_mofa' ? '✨ 魔法抵消询问：' : '⚡ '}
+                        {inlinePrompt.message}
+                      </span>
+                      <CountdownBar
+                        deadlineAt={inlinePrompt.timeoutAt ?? view.actionDeadlineAt}
+                        durationMs={view.actionDurationMs ?? 25000}
+                        compact
+                      />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={
+                          selectedCardIds.length === 0 ||
+                          (inlinePrompt.type === 'choose_discard' &&
+                            selectedCardIds.length < (inlinePrompt.requiredCount ?? 1)) ||
+                          (inlinePrompt.type === 'choose_weapon_effect' &&
+                            inlinePrompt.weaponName === '金斧头' &&
+                            selectedCardIds.length < 2) ||
+                          (inlinePrompt.type === 'choose_feixiang_redirect' &&
+                            selectedTargetIds.length < 1)
                         }
-                        transition={{ type: 'spring', stiffness: 280, damping: 22 }}
-                        className="shrink-0"
+                        onClick={() => {
+                          onPlaySound('cardPlay');
+                          onRespondPrompt({
+                            promptId: inlinePrompt.id,
+                            accept: true,
+                            cardIds: selectedCardIds,
+                            targetIds: selectedTargetIds,
+                          });
+                        }}
+                        className="ali-btn-primary flex items-center gap-1 rounded-xl px-4 py-1.5 text-xs xl:text-sm font-black"
                       >
-                        <Card3D
-                          frontImage={card.frontImage}
-                          gameCard={card}
-                          haopaiAsWanjian={view.settings.haopaiAsWanjian}
-                          size="md"
-                          selected={isSel}
-                          highlighted={isHinted}
-                          disabled={meta.disabled}
-                          badgeText={meta.badge}
-                          onHoverSound={() => onPlaySound('cardHover')}
-                          onClick={() => toggleCardSelection(card.id)}
-                          onZoom={() => {
+                        <Check className="h-3.5 w-3.5" />
+                        {inlinePrompt.type === 'respond_mofa'
+                          ? `打出魔法抵消（${selectedCardIds.length}）`
+                          : `确认打出（${selectedCardIds.length}）`}
+                      </button>
+                      {inlinePrompt.optional && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onPlaySound('click');
+                            onRespondPrompt({ promptId: inlinePrompt.id, accept: false });
+                          }}
+                          className={
+                            inlinePrompt.type === 'respond_mofa'
+                              ? 'ali-btn-gold flex items-center gap-1 rounded-xl px-4 py-1.5 text-xs xl:text-sm font-black'
+                              : 'flex items-center gap-1 rounded-xl border border-[#f5cc68]/60 bg-[#2d170c] px-3.5 py-1.5 text-xs font-bold text-[#f3d49b] hover:bg-[#462514]'
+                          }
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          {inlinePrompt.type === 'respond_mofa' ? '不抵消（跳过）' : '放弃响应'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : isMyPlayPhase ? (
+                  <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                    {/* Character Active & Passive Skills Strip */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {activeSkillButtons.map((btn) => {
+                        const active = btn.mode !== null && specialMode === btn.mode;
+                        return (
+                          <button
+                            key={btn.label}
+                            type="button"
+                            title={btn.desc}
+                            onClick={() => {
+                              onPlaySound('skill');
+                              if (btn.instant) {
+                                btn.instant();
+                              } else {
+                                setSelectedCardIds([]);
+                                setSelectedTargetIds([]);
+                                setSpecialMode(active ? null : btn.mode);
+                              }
+                            }}
+                            className={`flex items-center gap-1.5 rounded-xl border-2 px-3.5 py-1.5 text-xs xl:text-sm font-black shadow-lg transition ${
+                              active
+                                ? 'border-[#fff2a6] bg-[#e03828] text-white ring-2 ring-[#ffe17d]/80 scale-[1.03]'
+                                : 'border-[#ffd45c] bg-gradient-to-r from-[#8f2d18] to-[#b5481a] text-[#fff6cf] hover:brightness-110 hover:scale-[1.02]'
+                            }`}
+                          >
+                            <Sparkles className="h-4 w-4 text-[#ffe27a]" />
+                            发动技能：{btn.label}
+                          </button>
+                        );
+                      })}
+                      {activeSkillButtons.length === 0 && me.character && (
+                        <button
+                          type="button"
+                          onClick={() => {
                             onPlaySound('click');
                             setZoomItem({
-                              title: `${card.name}（${card.suitSymbol}${card.rank}${card.isEx ? ' EX' : ''}）`,
-                              subtitle:
-                                card.type === 'basic'
-                                  ? '基本牌'
-                                  : card.type === 'equipment'
-                                  ? '装备牌'
-                                  : '技能牌',
-                              image: getEffectiveCardImage(card, view.settings.haopaiAsWanjian),
-                              desc: getEffectiveCardDescription(card, view.settings.haopaiAsWanjian),
-                              gameCard: card,
+                              title: `${me.character!.name}（我的武将技能）`,
+                              subtitle: `体力 ${me.hp}/${me.maxHp} · 身份：${myRole?.name ?? ''}`,
+                              image: me.character!.frontImage,
+                              desc: me.character!.skillDescription,
                             });
                           }}
-                        />
-                      </motion.div>
-                    );
-                  })}
+                          className="flex items-center gap-1.5 rounded-xl border border-[#f7cf60]/75 bg-[#4a2614]/95 px-3 py-1.5 text-xs font-black text-[#ffe7a3] hover:bg-[#61331b]"
+                        >
+                          <Zap className="h-3.5 w-3.5 text-[#ffd45c]" />
+                          我的被动技：【{me.character.name}】· 点此查看
+                        </button>
+                      )}
+                      {specialMode && (
+                        <span className="text-xs font-bold text-[#ffd873]">
+                          👉 {activeSkillButtons.find((b) => b.mode === specialMode)?.desc}
+                        </span>
+                      )}
+                      {!specialMode && primarySelectedCard && targetConfig.needed > 0 && (
+                        <span className="text-xs font-bold text-[#ffd873]">
+                          👉 请点击周围高亮的对手选择目标（已选 {selectedTargetIds.length}/{targetConfig.needed}）
+                        </span>
+                      )}
+                      {!specialMode &&
+                        primarySelectedCard &&
+                        primarySelectedCard.designId === 'basic_sha' &&
+                        targetConfig.validIds.size === 0 && (
+                          <span className="text-xs font-bold text-rose-300">
+                            ⚠️ 当前攻击范围（{getAttackRange(me)}）内没有可攻击目标，可先装备武器或-1道具！
+                          </span>
+                        )}
+                    </div>
+
+                    {/* Play Confirm & End Turn Buttons + Live Turn Countdown */}
+                    <div className="ml-auto flex items-center gap-2">
+                      <CountdownBar
+                        deadlineAt={view.actionDeadlineAt}
+                        durationMs={view.actionDurationMs ?? 60000}
+                        compact
+                      />
+                      {(selectedCardIds.length > 0 || specialMode) && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={!canConfirmPlay}
+                            onClick={handleConfirmPlay}
+                            className="ali-btn-primary flex items-center gap-1 rounded-xl px-4 py-1.5 text-xs sm:text-sm font-black"
+                          >
+                            <Check className="h-4 w-4" />
+                            确认出牌
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onPlaySound('click');
+                              setSelectedCardIds([]);
+                              setSelectedTargetIds([]);
+                              setSpecialMode(null);
+                            }}
+                            className="rounded-xl border border-[#c99542]/60 bg-[#2a170c] px-2.5 py-1.5 text-xs font-bold text-[#e7ca96] hover:bg-[#3f2313]"
+                          >
+                            取消
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onPlaySound('click');
+                          onEndPlayPhase();
+                        }}
+                        className="ali-btn-gold rounded-xl px-4 py-1.5 text-xs sm:text-sm font-black"
+                      >
+                        结束出牌
+                      </button>
+                    </div>
+                  </div>
+                ) : me.aiTakeover ? (
+                  <div className="flex w-full items-center justify-between gap-2 rounded-xl border border-amber-400/70 bg-amber-950/85 px-3 py-1.5 text-xs">
+                    <span className="flex items-center gap-1.5 font-bold text-amber-100">
+                      <Bot className="h-4 w-4" />
+                      当前处于 AI 自动托管状态，AI 正在替你出牌
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPlaySound('click');
+                        onToggleAiTakeover(false);
+                      }}
+                      className="ali-btn-gold rounded-xl px-3.5 py-1 text-xs font-black"
+                    >
+                      取消托管 · 恢复手动操作
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex w-full items-center justify-between gap-2 text-xs text-[#e5c998]">
+                    <span>
+                      {me.alive
+                        ? `当前为 ${currentActor?.name ?? ''} 的回合（${PHASE_LABELS[view.phase] ?? ''}）`
+                        : '你已阵亡，正在观战中...'}
+                    </span>
+                    {!me.alive ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onPlaySound('click');
+                          onLeave();
+                        }}
+                        className="ali-btn-gold rounded-xl px-4 py-1 text-xs font-black"
+                      >
+                        退出观战 · 返回大厅
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-[#c8a774]">
+                        右键对手卡片可记录仅自己可见的身份猜测
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Fanned Hand Cards (NO negative margin overlap, NO layout-thrashing!) */}
+              <div className="ali-scroll relative z-10 flex flex-1 items-end overflow-x-auto overflow-y-hidden pb-1 pt-7 px-3">
+                <div className="mx-auto flex items-end -space-x-5 sm:-space-x-6 md:-space-x-7">
+                  <AnimatePresence initial={false}>
+                    {myHand.map((card, idx) => {
+                      const isSel = selectedCardIds.includes(card.id);
+                      const isHinted = showPlayHints && hints.playableCardIds.includes(card.id);
+                      const meta = getHandCardMeta(card);
+                      const mid = (myHand.length - 1) / 2;
+                      const fanAngle = Math.max(-8, Math.min(8, (idx - mid) * 1.8));
+                      const fanOffsetY = Math.abs(idx - mid) * 1.8;
+                      return (
+                        <motion.div
+                          key={card.id}
+                          initial={{ opacity: 0, y: -115, scale: 0.62, rotate: -10 }}
+                          animate={{
+                            opacity: 1,
+                            y: isSel ? -18 : fanOffsetY,
+                            rotate: isSel ? 0 : fanAngle,
+                            scale: 1,
+                            zIndex: isSel ? 25 : idx + 1,
+                          }}
+                          exit={{
+                            opacity: 0,
+                            y: -155,
+                            scale: 0.7,
+                            rotate: 0,
+                            transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
+                          }}
+                          whileHover={
+                            meta.disabled ? undefined : { y: -20, rotate: 0, scale: 1.05, zIndex: 28 }
+                          }
+                          transition={{ type: 'spring', stiffness: 250, damping: 23 }}
+                          className="shrink-0"
+                        >
+                          <Card3D
+                            frontImage={card.frontImage}
+                            gameCard={card}
+                            haopaiAsWanjian={view.settings.haopaiAsWanjian}
+                            size="md"
+                            selected={isSel}
+                            highlighted={isHinted}
+                            disabled={meta.disabled}
+                            badgeText={meta.badge}
+                            onHoverSound={() => onPlaySound('cardHover')}
+                            onClick={() => toggleCardSelection(card.id)}
+                            onZoom={() => {
+                              onPlaySound('click');
+                              setZoomItem({
+                                title: `${card.name}（${card.suitSymbol}${card.rank}${card.isEx ? ' EX' : ''}）`,
+                                subtitle:
+                                  card.type === 'basic'
+                                    ? '基本牌'
+                                    : card.type === 'equipment'
+                                    ? '装备牌'
+                                    : '技能牌',
+                                image: getEffectiveCardImage(card, view.settings.haopaiAsWanjian),
+                                desc: getEffectiveCardDescription(card, view.settings.haopaiAsWanjian),
+                                gameCard: card,
+                              });
+                            }}
+                          />
+                        </motion.div>
+                      );
+                    })}
+                  </AnimatePresence>
                   {myHand.length === 0 && (
                     <div className="py-10 text-xs font-semibold text-[#b8976a]">当前手牌为空</div>
                   )}
@@ -2273,6 +2610,98 @@ export function GameTable({
         )}
       </AnimatePresence>
 
+      {/* ==================== DESKTOP RIGHT-CLICK PRIVATE IDENTITY NOTE POPOVER ==================== */}
+      <AnimatePresence>
+        {noteMenu && (
+          <div
+            className="fixed inset-0 z-50"
+            onClick={() => setNoteMenu(null)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setNoteMenu(null);
+            }}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.92 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.92 }}
+              transition={{ duration: 0.14 }}
+              style={{ left: Math.max(12, noteMenu.x), top: Math.max(12, noteMenu.y) }}
+              onClick={(e) => e.stopPropagation()}
+              className="ali-parchment fixed w-72 rounded-2xl p-3.5 text-[#3a2618] shadow-2xl"
+            >
+              <div className="mb-2 flex items-center justify-between border-b border-[#d79c3a]/40 pb-1.5">
+                <div className="flex items-center gap-1.5 text-xs font-black text-[#4a2612]">
+                  <Lock className="h-3.5 w-3.5 text-[#cc3628]" />
+                  标记「{noteMenu.playerName}」
+                  <span className="rounded bg-[#f1dfb9] px-1.5 py-0.5 text-[9px] font-bold text-[#7c5938]">
+                    仅我可见
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNoteMenu(null)}
+                  className="rounded p-0.5 text-[#7c5938] hover:bg-[#ebd3a6]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="mb-2.5 flex flex-wrap gap-1.5">
+                {QUICK_PRIVATE_TAGS.map((tag) => {
+                  const active = (privateNotes[noteMenu.playerId]?.tags ?? []).includes(tag);
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => togglePrivateTag(noteMenu.playerId, tag)}
+                      className={`rounded-lg border px-2 py-1 text-[11px] font-black transition ${
+                        active
+                          ? 'border-[#cc3628] bg-[#cc3628] text-white shadow-xs'
+                          : 'border-[#d79c3a]/60 bg-[#fffaf0] text-[#5a3518] hover:bg-[#f4ddb0]'
+                      }`}
+                    >
+                      {active ? '✓ ' : '+ '}
+                      {tag}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <input
+                type="text"
+                maxLength={24}
+                value={privateNotes[noteMenu.playerId]?.customText ?? ''}
+                onChange={(e) => setPrivateCustomText(noteMenu.playerId, e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') setNoteMenu(null);
+                }}
+                placeholder="自定义备注（如：第1轮杀了阿狸）"
+                className="w-full rounded-xl border border-[#d79c3a] bg-[#fffcf4] px-2.5 py-1.5 text-xs font-bold text-[#3a2618] outline-none focus:border-[#cc3628]"
+              />
+
+              <div className="mt-2.5 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => clearPrivateNote(noteMenu.playerId)}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  清空标记
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNoteMenu(null)}
+                  className="ali-btn-gold rounded-lg px-3.5 py-1 text-xs font-black"
+                >
+                  完成
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
       {/* ==================== VICTORY / GAME OVER MODAL ==================== */}
       {view.phase === 'game_over' && view.winner && (
         <VictoryModal
@@ -2280,9 +2709,21 @@ export function GameTable({
           isHost={isHost}
           onPlayAgain={onPlayAgain}
           onBackToRoom={onBackToRoom}
+          onOpenReview={() => {
+            onPlaySound('click');
+            setReviewOpen(true);
+          }}
           onLeave={onLeave}
         />
       )}
+
+      {/* ==================== POST-GAME MATCH REVIEW / REPLAY MODAL ==================== */}
+      <MatchReviewModal
+        open={reviewOpen}
+        view={view}
+        onClose={() => setReviewOpen(false)}
+        onSound={() => onPlaySound('click')}
+      />
     </div>
   );
 }

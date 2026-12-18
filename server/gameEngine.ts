@@ -1978,11 +1978,17 @@ export class GameEngine {
     trickCard: GameCardInstance,
     target: InternalPlayer,
     desc: string,
-    depth = 0
+    depth = 0,
+    skipPlayerId?: string
   ): Promise<boolean> {
     if (depth >= 6 || this.checkEnd()) return false;
-    const candidates = this.getTurnOrderFrom(this.players[this.currentTurnIndex].playerId).filter((p) =>
-      this.canProduceMofa(p)
+    // Skip prompting the player who JUST played the top-most 魔法 (avoids awkward self-cancellation),
+    // and skip prompting a player to cancel their own beneficial 被窝 draw.
+    const autoSkipId =
+      skipPlayerId ??
+      (depth === 0 && trickCard.designId === 'skill_beiwo' ? target.playerId : undefined);
+    const candidates = this.getTurnOrderFrom(this.players[this.currentTurnIndex].playerId).filter(
+      (p) => this.canProduceMofa(p) && p.playerId !== autoSkipId
     );
     if (candidates.length === 0) return false;
 
@@ -1991,6 +1997,7 @@ export class GameEngine {
         id: nextId('prm'),
         type: 'respond_mofa',
         targetPlayerId: p.playerId,
+        sourcePlayerId: target.playerId,
         triggerCard: trickCard,
         triggerCardName: desc,
         message: `是否使用「魔法」抵消 ${desc}？`,
@@ -2020,8 +2027,14 @@ export class GameEngine {
           }
         );
         await this.onLoseLastHandCard(p);
-        // Can another 魔法 counter this 魔法?
-        const countered = await this.askMofaChain(mofaCard, p, `${p.name} 的「魔法」`, depth + 1);
+        // Can another player's 魔法 counter this 魔法? (skip p themselves!)
+        const countered = await this.askMofaChain(
+          mofaCard,
+          p,
+          `${p.name} 的「魔法」`,
+          depth + 1,
+          p.playerId
+        );
         return !countered;
       }
     }

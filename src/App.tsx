@@ -61,8 +61,12 @@ export default function App() {
           <AudioControl
             enabled={sound.enabled}
             volume={sound.volume}
+            bgmEnabled={sound.bgmEnabled}
+            bgmVolume={sound.bgmVolume}
             onToggle={sound.setEnabled}
             onVolumeChange={sound.setVolume}
+            onToggleBgm={sound.setBgmEnabled}
+            onBgmVolumeChange={sound.setBgmVolume}
             onTestClick={() => sound.play('click')}
           />
         </div>
@@ -86,8 +90,12 @@ export default function App() {
           showPlayHints={showPlayHints}
           soundEnabled={sound.enabled}
           volume={sound.volume}
+          bgmEnabled={sound.bgmEnabled}
+          bgmVolume={sound.bgmVolume}
           onToggleSound={sound.setEnabled}
           onVolumeChange={sound.setVolume}
+          onToggleBgm={sound.setBgmEnabled}
+          onBgmVolumeChange={sound.setBgmVolume}
           onPlaySound={sound.play}
           onOpenRulebook={() => setRulebookOpen(true)}
           onOpenCodex={() => setCodexOpen(true)}
@@ -173,8 +181,12 @@ export default function App() {
         }}
         soundEnabled={sound.enabled}
         volume={sound.volume}
+        bgmEnabled={sound.bgmEnabled}
+        bgmVolume={sound.bgmVolume}
         onToggleSound={sound.setEnabled}
         onVolumeChange={sound.setVolume}
+        onToggleBgm={sound.setBgmEnabled}
+        onBgmVolumeChange={sound.setBgmVolume}
         roomSettings={socket.room?.settings}
         inGame={inGame}
         aiTakeover={
