@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.4.1';
+export const APP_VERSION = 'v1.4.2';
 
 export interface ChangelogEntry {
   version: string;
@@ -8,6 +8,14 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v1.4.2',
+    date: '2026-12-18',
+    title: '修复手机端长按菜单松手/按住自动消失的问题',
+    highlights: [
+      '修复手机端长按对手卡片弹出互动菜单后，因原生 contextmenu 或松手合成点击落在遮罩层而立即关闭的问题，现长按后可稳定停留自由点选互动道具与身份标记',
+    ],
+  },
   {
     version: 'v1.4.1',
     date: '2026-12-18',

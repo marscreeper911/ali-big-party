@@ -341,6 +341,7 @@ export function GameTable({
 
   const openPrivateNoteMenu = (opp: PlayerPublicView, e: React.MouseEvent) => {
     onPlaySound('click');
+    noteMenuOpenedAtRef.current = Date.now();
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
     const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
     setNoteMenu({
@@ -355,6 +356,7 @@ export function GameTable({
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressTriggeredRef = useRef(false);
   const touchStartPosRef = useRef<{ x: number; y: number } | null>(null);
+  const noteMenuOpenedAtRef = useRef<number>(0);
 
   const cancelMobileLongPress = () => {
     if (longPressTimerRef.current) {
@@ -365,6 +367,7 @@ export function GameTable({
 
   const openMobileNoteMenu = (opp: PlayerPublicView) => {
     onPlaySound('click');
+    noteMenuOpenedAtRef.current = Date.now();
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       try {
         navigator.vibrate(18);
@@ -1236,13 +1239,21 @@ export function GameTable({
                     cancelMobileLongPress();
                   }
                 }}
-                onTouchEnd={cancelMobileLongPress}
+                onTouchEnd={(e) => {
+                  cancelMobileLongPress();
+                  if (longPressTriggeredRef.current) {
+                    e.preventDefault();
+                  }
+                }}
                 onTouchCancel={cancelMobileLongPress}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   cancelMobileLongPress();
-                  openMobileNoteMenu(opp);
+                  if (Date.now() - noteMenuOpenedAtRef.current > 500) {
+                    openMobileNoteMenu(opp);
+                  }
                 }}
+                style={{ WebkitTouchCallout: 'none', touchAction: 'pan-x' }}
                 onClick={() => {
                   if (longPressTriggeredRef.current) {
                     longPressTriggeredRef.current = false;
@@ -2829,9 +2840,15 @@ export function GameTable({
         {noteMenu && (
           <div
             className="fixed inset-0 z-50 bg-black/35 sm:bg-transparent"
-            onClick={() => setNoteMenu(null)}
+            onPointerDown={() => {
+              // Only close on a NEW press outside the popover (never on the release/click of the long-press itself!)
+              if (Date.now() - noteMenuOpenedAtRef.current < 260) return;
+              setNoteMenu(null);
+            }}
             onContextMenu={(e) => {
               e.preventDefault();
+              // Ignore trailing mobile native contextmenu fired while finger is still held after 450ms!
+              if (Date.now() - noteMenuOpenedAtRef.current < 650) return;
               setNoteMenu(null);
             }}
           >
@@ -2844,6 +2861,7 @@ export function GameTable({
                 left: Math.max(12, Math.min(noteMenu.x, (typeof window !== 'undefined' ? window.innerWidth : 360) - 316)),
                 top: Math.max(16, Math.min(noteMenu.y, (typeof window !== 'undefined' ? window.innerHeight : 720) - 340)),
               }}
+              onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
               className="ali-parchment fixed w-[304px] max-w-[calc(100vw-24px)] rounded-2xl p-3.5 text-[#3a2618] shadow-2xl"
             >
