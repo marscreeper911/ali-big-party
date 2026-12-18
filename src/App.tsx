@@ -3,6 +3,7 @@ import { Home, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AudioControl } from './components/AudioControl';
 import { CardCodexModal } from './components/CardCodexModal';
+import { ChangelogModal } from './components/ChangelogModal';
 import { FlipbookModal } from './components/FlipbookModal';
 import { GameTable } from './components/GameTable';
 import { LobbyView } from './components/LobbyView';
@@ -21,6 +22,7 @@ export default function App() {
   const [rulebookOpen, setRulebookOpen] = useState(false);
   const [codexOpen, setCodexOpen] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [changelogOpen, setChangelogOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [initialRoomCode, setInitialRoomCode] = useState('');
 
@@ -151,6 +153,7 @@ export default function App() {
           onOpenRulebook={() => setRulebookOpen(true)}
           onOpenCodex={() => setCodexOpen(true)}
           onOpenTutorial={() => setTutorialOpen(true)}
+          onOpenChangelog={() => setChangelogOpen(true)}
           onClickSound={() => sound.play('click')}
         />
       )}
@@ -194,6 +197,7 @@ export default function App() {
         onVolumeChange={sound.setVolume}
         onToggleBgm={sound.setBgmEnabled}
         onBgmVolumeChange={sound.setBgmVolume}
+        onOpenChangelog={() => setChangelogOpen(true)}
         roomSettings={socket.room?.settings}
         inGame={inGame}
         aiTakeover={
@@ -208,6 +212,9 @@ export default function App() {
           socket.leaveRoom();
         }}
       />
+
+      {/* Version & Changelog Modal */}
+      <ChangelogModal open={changelogOpen} onClose={() => setChangelogOpen(false)} />
 
       {/* Host Rematch Invite Modal (shown to non-host players when host returns to room after a match!) */}
       <AnimatePresence>

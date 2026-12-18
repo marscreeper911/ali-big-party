@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { CARD_BACKS, RULEBOOK_PAGES } from '../../shared/cards';
+import { APP_VERSION } from '../../shared/changelog';
 import { pickRandomFunName } from '../../shared/names';
 import type { RoomSettings } from '../../shared/types';
 
@@ -30,6 +31,7 @@ interface LobbyViewProps {
   onOpenRulebook: () => void;
   onOpenCodex: () => void;
   onOpenTutorial: () => void;
+  onOpenChangelog: () => void;
   onClickSound: () => void;
 }
 
@@ -53,6 +55,7 @@ export function LobbyView({
   onOpenRulebook,
   onOpenCodex,
   onOpenTutorial,
+  onOpenChangelog,
   onClickSound,
 }: LobbyViewProps) {
   const [playerName, setPlayerName] = useState<string>(() => {
@@ -251,13 +254,24 @@ export function LobbyView({
             </div>
           </div>
 
-          <div className="mt-1 flex items-center gap-2 text-xs xl:text-sm text-[#f3dca8]/85">
+          <div className="mt-1 flex flex-wrap items-center justify-center gap-2 text-xs xl:text-sm text-[#f3dca8]/85">
             <span
               className={`h-2 w-2 rounded-full ${
                 connected ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]' : 'bg-amber-400 animate-pulse'
               }`}
             />
             <span>{connected ? '梦之城联机大厅已就绪' : '正在连接梦之城服务器...'}</span>
+            <button
+              type="button"
+              onClick={() => {
+                onClickSound();
+                onOpenChangelog();
+              }}
+              title="点击查看游戏更新日志"
+              className="rounded-full border border-[#f5cc68]/50 bg-[#3d2112]/85 px-2.5 py-0.5 text-[11px] font-black text-[#ffe49e] transition hover:border-[#ffe27a] hover:bg-[#572f19]"
+            >
+              {APP_VERSION} · 更新日志
+            </button>
           </div>
         </div>
 

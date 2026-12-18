@@ -2464,9 +2464,15 @@ export class GameEngine {
       target.hand.push(picked);
       await this.onLoseLastHandCard(actor);
       const match = picked.suit === guessed;
+      const suitZhMap: Record<Suit, string> = {
+        spade: '♠黑桃',
+        heart: '♥红桃',
+        club: '♣梅花',
+        diamond: '♦方块',
+      };
       this.addLog(
         'skill',
-        `${actor.name} 发动【雨天】：${target.name} 猜测 ${guessed}，抽到 ${picked.name}（${picked.suitSymbol}${picked.rank}）— ${match ? '猜中免伤！' : '猜错受 1 点伤害！'}`,
+        `${actor.name} 发动【雨天】：${target.name} 猜测 ${suitZhMap[guessed]}，抽到 ${picked.name}（${picked.suitSymbol}${picked.rank}）— ${match ? '猜中免伤！' : '猜错受 1 点伤害！'}`,
         { actorId: actor.playerId, targetId: target.playerId, card: picked }
       );
       if (!match) {

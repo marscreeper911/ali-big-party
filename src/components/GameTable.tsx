@@ -52,7 +52,7 @@ import { CountdownBar } from './CountdownBar';
 import { HpCardStack } from './HpCardStack';
 import { MatchReviewModal } from './MatchReviewModal';
 import { PlayerSeat, type PrivatePlayerNote } from './PlayerSeat';
-import { TableChatDrawer, TableChatEffects } from './TableChat';
+import { CHAT_PROPS, TableChatDrawer, TableChatEffects } from './TableChat';
 import { VictoryModal } from './VictoryModal';
 
 const QUICK_PRIVATE_TAGS = ['像梦之城', '像巫师', '像封印', '疑似队友', '重点集火', '有魔法/闪'];
@@ -1113,25 +1113,28 @@ export function GameTable({
         </div>
       </header>
 
-      {/* ==================== URGENT MAGIC (魔法 / 驯龙记) FLOATING ALERT ==================== */}
+      {/* ==================== URGENT MAGIC (魔法 / 驯龙记) FLOATING ALERT (SOLID OPAQUE + BELOW OPPONENTS!) ==================== */}
       <AnimatePresence>
         {inlinePrompt?.type === 'respond_mofa' && (
           <motion.div
             key={`mofa-alert-${inlinePrompt.id}`}
-            initial={{ opacity: 0, y: -14, scale: 0.92 }}
-            animate={{ opacity: 1, y: 0, scale: [1, 1.025, 1] }}
-            exit={{ opacity: 0, y: -10, scale: 0.94 }}
-            transition={{ duration: 0.45 }}
-            className="pointer-events-none fixed left-1/2 top-14 z-30 w-[calc(100vw-1.5rem)] max-w-xl -translate-x-1/2"
+            initial={{ opacity: 0, y: -12, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: [1, 1.02, 1] }}
+            exit={{ opacity: 0, y: -8, scale: 0.94 }}
+            transition={{ duration: 0.35 }}
+            className="pointer-events-none fixed left-1/2 top-[168px] md:top-[154px] z-40 w-[calc(100vw-1.5rem)] max-w-xl -translate-x-1/2"
           >
             <div
-              className={`flex flex-col items-center justify-center gap-0.5 rounded-2xl border-2 px-4 py-2 text-center shadow-[0_10px_32px_rgba(0,0,0,0.6)] ${
-                isMofaThreatToMe
-                  ? 'animate-pulse border-rose-300 bg-gradient-to-r from-[#881337]/96 via-[#7e22ce]/96 to-[#881337]/96 text-white'
-                  : 'border-purple-300 bg-[#3b1557]/95 text-purple-50'
+              style={{
+                background: isMofaThreatToMe
+                  ? 'linear-gradient(90deg, rgba(136, 19, 55, 0.98), rgba(107, 33, 168, 0.98), rgba(136, 19, 55, 0.98))'
+                  : 'linear-gradient(90deg, rgba(59, 21, 87, 0.97), rgba(88, 28, 135, 0.97), rgba(59, 21, 87, 0.97))',
+              }}
+              className={`flex flex-col items-center justify-center gap-0.5 rounded-2xl border-2 px-4 py-2 text-center shadow-[0_12px_32px_rgba(0,0,0,0.72)] backdrop-blur-md ${
+                isMofaThreatToMe ? 'animate-pulse border-rose-300 text-white' : 'border-purple-300 text-purple-50'
               }`}
             >
-              <div className="text-xs sm:text-sm font-black tracking-wide">
+              <div className="text-xs sm:text-sm font-black tracking-wide drop-shadow-xs">
                 {isMofaThreatToMe
                   ? `🚨 危险预警！敌方技能即将对你生效：${inlinePrompt.triggerCardName ?? ''}`
                   : `✨ 魔法抵消机会：${inlinePrompt.triggerCardName ?? ''}`}
@@ -1146,20 +1149,26 @@ export function GameTable({
         )}
       </AnimatePresence>
 
-      {/* ==================== SKILL TRIGGER FLOATING BANNER ==================== */}
+      {/* ==================== SKILL TRIGGER FLOATING BANNER (SOLID OPAQUE + ZERO OVERLAP WITH TOP CARDS!) ==================== */}
       <AnimatePresence>
-        {skillBanner && (
+        {skillBanner && inlinePrompt?.type !== 'respond_mofa' && (
           <motion.div
             key={skillBanner.id}
-            initial={{ opacity: 0, y: -16, scale: 0.94 }}
+            initial={{ opacity: 0, y: -12, scale: 0.94 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -12, scale: 0.96 }}
+            exit={{ opacity: 0, y: -10, scale: 0.96 }}
             transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-            className="pointer-events-none fixed left-1/2 top-14 z-30 -translate-x-1/2 px-3 w-full max-w-md sm:max-w-lg"
+            className="pointer-events-none fixed left-1/2 top-[168px] md:top-[154px] z-40 w-[calc(100vw-1.5rem)] max-w-md sm:max-w-lg -translate-x-1/2"
           >
-            <div className="flex items-center justify-center gap-2 rounded-2xl border-2 border-[#ffe27a] bg-gradient-to-r from-[#8b1e16]/95 via-[#b83227]/95 to-[#8b1e16]/95 px-4 py-1.5 text-center text-xs sm:text-sm font-black text-[#fff7d6] shadow-[0_8px_24px_rgba(0,0,0,0.5)]">
+            <div
+              style={{
+                background:
+                  'linear-gradient(90deg, rgba(118, 24, 18, 0.97), rgba(168, 42, 30, 0.97), rgba(118, 24, 18, 0.97))',
+              }}
+              className="flex items-center justify-center gap-2 rounded-2xl border-2 border-[#ffe27a] px-4 py-2 text-center text-xs sm:text-sm font-black text-[#fff7d6] shadow-[0_10px_28px_rgba(0,0,0,0.7)] backdrop-blur-md"
+            >
               <Sparkles className="h-4 w-4 shrink-0 text-[#ffe27a]" />
-              <span className="truncate">{skillBanner.text}</span>
+              <span className="line-clamp-2 leading-snug">{skillBanner.text}</span>
             </div>
           </motion.div>
         )}
@@ -1179,6 +1188,7 @@ export function GameTable({
             return (
               <div
                 key={opp.playerId}
+                data-player-id={opp.playerId}
                 onClick={() => {
                   if (isSelectable) toggleTargetSelection(opp.playerId);
                   else if (opp.character) {
@@ -1588,6 +1598,7 @@ export function GameTable({
 
             {/* Row B: Ultra-Sleek Single-Line Self Status Strip */}
             <div
+              data-player-id={me.playerId}
               onClick={() => {
                 if (me.character) {
                   onPlaySound('click');
@@ -2097,6 +2108,7 @@ export function GameTable({
 
               {/* Compact Self Identity + Character + Physical HP + Clickable Equips */}
               <motion.div
+                data-player-id={me.playerId}
                 animate={
                   damagedIds.includes(me.playerId)
                     ? { x: [0, -7, 7, -4, 4, 0] }
@@ -2751,17 +2763,14 @@ export function GameTable({
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.92 }}
               transition={{ duration: 0.14 }}
-              style={{ left: Math.max(12, noteMenu.x), top: Math.max(12, noteMenu.y) }}
+              style={{ left: Math.max(12, noteMenu.x), top: Math.max(12, Math.min(noteMenu.y, (typeof window !== 'undefined' ? window.innerHeight : 720) - 340)) }}
               onClick={(e) => e.stopPropagation()}
-              className="ali-parchment fixed w-72 rounded-2xl p-3.5 text-[#3a2618] shadow-2xl"
+              className="ali-parchment fixed w-76 rounded-2xl p-3.5 text-[#3a2618] shadow-2xl"
             >
               <div className="mb-2 flex items-center justify-between border-b border-[#d79c3a]/40 pb-1.5">
                 <div className="flex items-center gap-1.5 text-xs font-black text-[#4a2612]">
                   <Lock className="h-3.5 w-3.5 text-[#cc3628]" />
-                  标记「{noteMenu.playerName}」
-                  <span className="rounded bg-[#f1dfb9] px-1.5 py-0.5 text-[9px] font-bold text-[#7c5938]">
-                    仅我可见
-                  </span>
+                  标记 &amp; 互动「{noteMenu.playerName}」
                 </div>
                 <button
                   type="button"
@@ -2770,6 +2779,42 @@ export function GameTable({
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
+              </div>
+
+              {/* Quick Interactive Throwable Props directly aimed at this player! */}
+              <div className="mb-2.5 rounded-xl border border-[#d79c3a]/45 bg-[#fff9e8] p-2">
+                <div className="mb-1.5 text-[10px] font-black text-[#8a5220]">
+                  🎯 快捷互动丢道具（向 {noteMenu.playerName} 精准抛投）
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  {CHAT_PROPS.map((prop) => (
+                    <button
+                      key={prop.type}
+                      type="button"
+                      onClick={() => {
+                        onPlaySound('cardFlip');
+                        onSendChat({
+                          kind: 'throw',
+                          text: prop.verb,
+                          targetId: noteMenu.playerId,
+                          propType: prop.type,
+                        });
+                        setNoteMenu(null);
+                      }}
+                      className="flex flex-col items-center justify-center rounded-lg border border-[#d79c3a]/60 bg-white py-1.5 text-[10px] font-black text-[#4a2612] shadow-2xs transition hover:scale-105 hover:border-[#cc3628] hover:bg-[#fff2cf]"
+                    >
+                      <span className="text-base leading-none">{prop.emoji}</span>
+                      <span className="mt-1 leading-none">{prop.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-black text-[#7c5938]">
+                <span>身份猜测标记</span>
+                <span className="rounded bg-[#f1dfb9] px-1.5 py-0.5 text-[9px] font-bold text-[#7c5938]">
+                  仅我可见
+                </span>
               </div>
 
               <div className="mb-2.5 flex flex-wrap gap-1.5">
@@ -2843,7 +2888,14 @@ export function GameTable({
       )}
 
       {/* ==================== PUBLIC TABLE CHAT & INTERACTIVE PROP EFFECTS ==================== */}
-      <TableChatEffects messages={chatMessages} />
+      <TableChatEffects
+        messages={chatMessages}
+        onPropImpact={(propType) => {
+          if (propType === 'flower') onPlaySound('heal');
+          else if (propType === 'hurry') onPlaySound('skill');
+          else onPlaySound('cardPlay');
+        }}
+      />
       <TableChatDrawer
         open={showChatDrawer}
         messages={chatMessages}

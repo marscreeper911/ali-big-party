@@ -297,14 +297,308 @@ export function TableChatDrawer({
   );
 }
 
-/** Lightweight, non-intrusive floating chat toast + silky flying prop effect */
+interface ActivePropFlight {
+  msg: ChatMessage;
+  sx: number;
+  sy: number;
+  cx: number;
+  cy: number;
+  ex: number;
+  ey: number;
+  xs: number[];
+  ys: number[];
+  spinDir: number;
+}
+
+function getVisiblePlayerCenter(playerId?: string): { x: number; y: number } | null {
+  if (!playerId || typeof document === 'undefined') return null;
+  const nodes = document.querySelectorAll<HTMLElement>(`[data-player-id="${CSS.escape(playerId)}"]`);
+  for (const el of nodes) {
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }
+  }
+  return null;
+}
+
+function buildFlightTrajectory(msg: ChatMessage): ActivePropFlight {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
+  const start = getVisiblePlayerCenter(msg.senderId) ?? { x: vw * 0.5, y: vh * 0.84 };
+  const end = getVisiblePlayerCenter(msg.targetId) ?? { x: vw * 0.5, y: vh * 0.3 };
+
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const dist = Math.hypot(dx, dy);
+  const arcLift = Math.min(180, Math.max(70, dist * 0.3));
+  const cx = (start.x + end.x) / 2;
+  const cy = Math.max(54, Math.min(start.y, end.y) - arcLift);
+
+  // Sample 13 points along exact quadratic Bezier curve for silky smooth physics motion
+  const steps = 12;
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const inv = 1 - t;
+    xs.push(inv * inv * start.x + 2 * inv * t * cx + t * t * end.x);
+    ys.push(inv * inv * start.y + 2 * inv * t * cy + t * t * end.y);
+  }
+
+  return {
+    msg,
+    sx: start.x,
+    sy: start.y,
+    cx,
+    cy,
+    ex: end.x,
+    ey: end.y,
+    xs,
+    ys,
+    spinDir: dx >= 0 ? 1 : -1,
+  };
+}
+
+const IMPACT_BURST_VECTORS = [
+  { angle: -155, dist: 56, size: 8 },
+  { angle: -115, dist: 64, size: 6 },
+  { angle: -70, dist: 58, size: 9 },
+  { angle: -25, dist: 62, size: 7 },
+  { angle: 20, dist: 52, size: 8 },
+  { angle: 65, dist: 60, size: 6 },
+  { angle: 120, dist: 55, size: 7 },
+  { angle: 160, dist: 48, size: 6 },
+];
+
+/** Bespoke coordinate-targeted parabolic throw animation + multi-particle impact VFX */
+function PropFlightVfx({ flight }: { flight: ActivePropFlight }) {
+  const prop = CHAT_PROPS.find((p) => p.type === flight.msg.propType);
+  if (!prop) return null;
+
+  const flightSec = 0.62;
+  const trailColor =
+    prop.type === 'egg'
+      ? '#fde047'
+      : prop.type === 'tomato'
+      ? '#fb7185'
+      : prop.type === 'flower'
+      ? '#f9a8d4'
+      : '#7dd3fc';
+
+  return (
+    <div className="pointer-events-none fixed inset-0 z-40 overflow-hidden">
+      {/* 1. Graceful SVG Glowing Parabolic Arc Trail */}
+      <svg className="fixed inset-0 h-full w-full overflow-visible">
+        <motion.path
+          d={`M ${flight.sx} ${flight.sy} Q ${flight.cx} ${flight.cy} ${flight.ex} ${flight.ey}`}
+          fill="none"
+          stroke={trailColor}
+          strokeWidth="3.5"
+          strokeLinecap="round"
+          strokeDasharray="6 10"
+          initial={{ pathLength: 0, opacity: 0.85 }}
+          animate={{ pathLength: [0, 1], opacity: [0.85, 0.55, 0] }}
+          transition={{ duration: flightSec + 0.35, ease: 'easeOut' }}
+        />
+      </svg>
+
+      {/* 2. Spinning Projectile flying along exact Bezier waypoints */}
+      <motion.div
+        initial={{
+          x: flight.sx,
+          y: flight.sy,
+          scale: 0.65,
+          opacity: 0,
+          rotate: 0,
+        }}
+        animate={{
+          x: flight.xs,
+          y: flight.ys,
+          scale: [0.7, 1.32, 1.12, 0.9],
+          opacity: [0.3, 1, 1, 0],
+          rotate: flight.spinDir * (prop.type === 'hurry' ? 360 : 540),
+        }}
+        transition={{
+          duration: flightSec,
+          ease: [0.22, 0.82, 0.36, 1],
+        }}
+        className="fixed left-0 top-0 -ml-6 -mt-6 flex h-12 w-12 items-center justify-center text-4xl drop-shadow-[0_6px_14px_rgba(0,0,0,0.45)]"
+      >
+        {prop.emoji}
+      </motion.div>
+
+      {/* 3. Bespoke Target Impact VFX anchored precisely at Target Seat (ex, ey) */}
+      <div
+        style={{ left: flight.ex, top: flight.ey }}
+        className="fixed -translate-x-1/2 -translate-y-1/2"
+      >
+        {/* EGG SPLAT: Organic egg-white + golden yolk + radial yolk droplets */}
+        {prop.type === 'egg' && (
+          <>
+            <motion.svg
+              viewBox="0 0 120 120"
+              initial={{ scale: 0.2, opacity: 0, rotate: -15 }}
+              animate={{ scale: [0.2, 1.18, 1.05], opacity: [0, 1, 1, 0], y: [0, 0, 10] }}
+              transition={{ delay: flightSec - 0.05, duration: 0.95, times: [0, 0.18, 0.72, 1] }}
+              className="h-28 w-28 drop-shadow-[0_4px_12px_rgba(0,0,0,0.4)]"
+            >
+              <path
+                d="M60,14 C74,10 88,20 96,34 C106,46 108,68 94,82 C82,94 74,106 58,104 C40,102 22,94 18,76 C14,60 20,44 30,30 C40,18 48,18 60,14 Z"
+                fill="#fffbeb"
+                fillOpacity="0.93"
+                stroke="#fde68a"
+                strokeWidth="2.5"
+              />
+              <circle cx="60" cy="58" r="21" fill="#f59e0b" />
+              <circle cx="54" cy="51" r="6" fill="#fef3c7" opacity="0.85" />
+            </motion.svg>
+            {IMPACT_BURST_VECTORS.map((v, i) => {
+              const rad = (v.angle * Math.PI) / 180;
+              return (
+                <motion.span
+                  key={i}
+                  initial={{ x: 0, y: 0, scale: 0, opacity: 0 }}
+                  animate={{
+                    x: Math.cos(rad) * v.dist,
+                    y: Math.sin(rad) * v.dist + 12,
+                    scale: [0, 1.2, 0.4],
+                    opacity: [0, 1, 0],
+                  }}
+                  transition={{ delay: flightSec - 0.04, duration: 0.62, ease: 'easeOut' }}
+                  style={{ width: v.size, height: v.size }}
+                  className="absolute left-1/2 top-1/2 -ml-1 -mt-1 rounded-full bg-[#fbbf24] shadow"
+                />
+              );
+            })}
+          </>
+        )}
+
+        {/* TOMATO SPLAT: Crimson starburst juice splat + radial red drops */}
+        {prop.type === 'tomato' && (
+          <>
+            <motion.svg
+              viewBox="0 0 120 120"
+              initial={{ scale: 0.2, opacity: 0, rotate: 12 }}
+              animate={{ scale: [0.2, 1.22, 1.08], opacity: [0, 0.96, 0.92, 0], y: [0, 0, 12] }}
+              transition={{ delay: flightSec - 0.05, duration: 0.95, times: [0, 0.16, 0.72, 1] }}
+              className="h-28 w-28 drop-shadow-[0_4px_12px_rgba(127,29,29,0.5)]"
+            >
+              <path
+                d="M60,10 L70,32 L96,20 L84,46 L110,58 L84,70 L98,94 L70,84 L60,110 L48,84 L22,96 L36,70 L10,58 L36,46 L24,22 L50,32 Z"
+                fill="#ef4444"
+                fillOpacity="0.92"
+              />
+              <circle cx="52" cy="52" r="7" fill="#fca5a5" opacity="0.65" />
+              <circle cx="70" cy="66" r="4" fill="#fef08a" opacity="0.8" />
+            </motion.svg>
+            {IMPACT_BURST_VECTORS.map((v, i) => {
+              const rad = (v.angle * Math.PI) / 180;
+              return (
+                <motion.span
+                  key={i}
+                  initial={{ x: 0, y: 0, scale: 0, opacity: 0 }}
+                  animate={{
+                    x: Math.cos(rad) * (v.dist + 10),
+                    y: Math.sin(rad) * (v.dist + 10) + 14,
+                    scale: [0, 1.25, 0.3],
+                    opacity: [0, 1, 0],
+                  }}
+                  transition={{ delay: flightSec - 0.04, duration: 0.65, ease: 'easeOut' }}
+                  style={{ width: v.size + 1, height: v.size + 1 }}
+                  className="absolute left-1/2 top-1/2 -ml-1 -mt-1 rounded-full bg-rose-500 shadow"
+                />
+              );
+            })}
+          </>
+        )}
+
+        {/* FLOWER BLOSSOM: Soft pink halo + fluttering sakura petals */}
+        {prop.type === 'flower' && (
+          <>
+            <motion.div
+              initial={{ scale: 0.3, opacity: 0 }}
+              animate={{ scale: [0.3, 1.55], opacity: [0, 0.85, 0] }}
+              transition={{ delay: flightSec - 0.04, duration: 0.85, ease: 'easeOut' }}
+              className="h-24 w-24 rounded-full border-4 border-pink-300/90 bg-pink-200/20 shadow-[0_0_24px_rgba(244,114,182,0.7)]"
+            />
+            {IMPACT_BURST_VECTORS.map((v, i) => {
+              const rad = (v.angle * Math.PI) / 180;
+              return (
+                <motion.span
+                  key={i}
+                  initial={{ x: 0, y: 0, scale: 0.3, opacity: 0, rotate: 0 }}
+                  animate={{
+                    x: Math.cos(rad) * (v.dist + 14),
+                    y: Math.sin(rad) * (v.dist + 8) - 18,
+                    scale: [0.4, 1.15, 0.7],
+                    opacity: [0, 1, 0],
+                    rotate: i % 2 === 0 ? 180 : -180,
+                  }}
+                  transition={{ delay: flightSec - 0.04 + i * 0.025, duration: 0.95, ease: 'easeOut' }}
+                  className="absolute left-1/2 top-1/2 -ml-2 -mt-2 text-lg"
+                >
+                  {i % 3 === 0 ? '✨' : '🌸'}
+                </motion.span>
+              );
+            })}
+          </>
+        )}
+
+        {/* HURRY ALARM: Expanding soundwave rings + vibrating clock + cute bubble */}
+        {prop.type === 'hurry' && (
+          <>
+            {[0, 0.16].map((d, idx) => (
+              <motion.div
+                key={idx}
+                initial={{ scale: 0.4, opacity: 0 }}
+                animate={{ scale: [0.4, 1.75], opacity: [0, 0.9, 0] }}
+                transition={{ delay: flightSec - 0.04 + d, duration: 0.75, ease: 'easeOut' }}
+                className="absolute left-1/2 top-1/2 -ml-10 -mt-10 h-20 w-20 rounded-full border-[3px] border-sky-300 shadow-[0_0_16px_rgba(56,189,248,0.65)]"
+              />
+            ))}
+            <motion.div
+              initial={{ scale: 0, opacity: 0 }}
+              animate={{
+                scale: [0, 1.3, 1.15, 1.15, 0],
+                rotate: [0, -18, 18, -14, 14, 0],
+                opacity: [0, 1, 1, 1, 0],
+              }}
+              transition={{ delay: flightSec - 0.04, duration: 0.9 }}
+              className="flex flex-col items-center"
+            >
+              <span className="text-4xl drop-shadow-lg">⏰</span>
+              <span className="mt-0.5 whitespace-nowrap rounded-full border border-sky-200 bg-sky-900/95 px-2.5 py-0.5 text-[11px] font-black text-white shadow-lg">
+                快出牌呀！
+              </span>
+            </motion.div>
+          </>
+        )}
+
+        {/* Subtle sender -> target badge fading out cleanly above impact */}
+        <motion.div
+          initial={{ opacity: 0, y: 12, scale: 0.85 }}
+          animate={{ opacity: [0, 1, 1, 0], y: [-14, -34, -44], scale: 1 }}
+          transition={{ delay: flightSec - 0.04, duration: 0.95 }}
+          className={`absolute left-1/2 top-0 -translate-x-1/2 whitespace-nowrap rounded-full bg-gradient-to-r px-2.5 py-0.5 text-[10px] font-black shadow-md ${prop.color}`}
+        >
+          {flight.msg.senderName} {prop.emoji} {prop.label}
+        </motion.div>
+      </div>
+    </div>
+  );
+}
+
+/** Lightweight, non-intrusive floating chat toast + coordinate-targeted parabolic prop effects */
 export function TableChatEffects({
   messages,
+  onPropImpact,
 }: {
   messages: ChatMessage[];
+  onPropImpact?: (propType: ChatPropType) => void;
 }) {
   const [recentToasts, setRecentToasts] = useState<ChatMessage[]>([]);
-  const [flyingProps, setFlyingProps] = useState<ChatMessage[]>([]);
+  const [flights, setFlights] = useState<ActivePropFlight[]>([]);
   const lastSeenIdRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -313,31 +607,38 @@ export function TableChatEffects({
     if (latest.id === lastSeenIdRef.current) return;
     lastSeenIdRef.current = latest.id;
 
-    // Show subtle 3.8s floating toast
+    // Show subtle 3.8s floating toast (positioned cleanly below header on the left edge)
     setRecentToasts((prev) => [...prev.slice(-2), latest]);
     const toastTimer = setTimeout(() => {
       setRecentToasts((prev) => prev.filter((m) => m.id !== latest.id));
     }, 3800);
 
-    // If it's a throwable prop, trigger a silky 1.15s arc flight + splash!
+    // If it's a throwable prop, launch exact coordinate-to-coordinate parabolic VFX!
     let propTimer: ReturnType<typeof setTimeout> | undefined;
+    let impactSoundTimer: ReturnType<typeof setTimeout> | undefined;
     if (latest.kind === 'throw' && latest.propType) {
-      setFlyingProps((prev) => [...prev.slice(-3), latest]);
+      const flight = buildFlightTrajectory(latest);
+      setFlights((prev) => [...prev.slice(-3), flight]);
+      const pt = latest.propType;
+      impactSoundTimer = setTimeout(() => {
+        onPropImpact?.(pt);
+      }, 580);
       propTimer = setTimeout(() => {
-        setFlyingProps((prev) => prev.filter((m) => m.id !== latest.id));
-      }, 1250);
+        setFlights((prev) => prev.filter((f) => f.msg.id !== latest.id));
+      }, 1700);
     }
 
     return () => {
       clearTimeout(toastTimer);
       if (propTimer) clearTimeout(propTimer);
+      if (impactSoundTimer) clearTimeout(impactSoundTimer);
     };
-  }, [messages]);
+  }, [messages, onPropImpact]);
 
   return (
     <>
-      {/* Subtle non-blocking chat bubble toast in upper-left */}
-      <div className="pointer-events-none fixed left-3 top-14 z-30 flex max-w-[260px] sm:max-w-xs flex-col gap-1.5">
+      {/* Subtle non-blocking chat bubble toast on bottom-left safe edge (never overlaps top seats!) */}
+      <div className="pointer-events-none fixed left-3 top-[168px] md:top-[152px] z-30 flex max-w-[240px] sm:max-w-xs flex-col gap-1.5">
         <AnimatePresence>
           {recentToasts.map((m) => {
             const prop = m.propType ? CHAT_PROPS.find((p) => p.type === m.propType) : null;
@@ -345,10 +646,11 @@ export function TableChatEffects({
               <motion.div
                 key={m.id}
                 initial={{ opacity: 0, x: -20, scale: 0.94 }}
-                animate={{ opacity: 0.94, x: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -10, scale: 0.94 }}
+                animate={{ opacity: 0.96, x: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -8, scale: 0.94 }}
                 transition={{ duration: 0.22 }}
-                className="flex items-start gap-1.5 rounded-2xl border border-[#f5cc68]/50 bg-[#24130a]/88 px-3 py-1.5 text-[11px] text-[#fff3d1] shadow-lg backdrop-blur-sm"
+                style={{ backgroundColor: 'rgba(34, 18, 10, 0.94)' }}
+                className="flex items-start gap-1.5 rounded-2xl border border-[#f5cc68]/65 px-3 py-1.5 text-[11px] text-[#fff3d1] shadow-xl backdrop-blur-md"
               >
                 <Sparkles className="mt-0.5 h-3 w-3 shrink-0 text-[#f7cf60]" />
                 <span className="leading-snug">
@@ -363,47 +665,10 @@ export function TableChatEffects({
         </AnimatePresence>
       </div>
 
-      {/* Silky lightweight parabolic prop flight (non-intrusive, ~1.2s) */}
-      <div className="pointer-events-none fixed inset-0 z-30 overflow-hidden">
-        <AnimatePresence>
-          {flyingProps.map((m) => {
-            const prop = CHAT_PROPS.find((p) => p.type === m.propType);
-            if (!prop) return null;
-            return (
-              <motion.div
-                key={m.id}
-                initial={{ left: '22%', top: '76%', scale: 0.7, opacity: 0, rotate: -35 }}
-                animate={{
-                  left: ['22%', '46%', '52%'],
-                  top: ['76%', '28%', '42%'],
-                  scale: [0.75, 1.35, 1.15],
-                  opacity: [0, 1, 1, 0],
-                  rotate: [-35, 190, 360],
-                }}
-                transition={{ duration: 1.15, ease: [0.22, 1, 0.36, 1] }}
-                className="fixed -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
-              >
-                <div className="relative flex items-center justify-center text-4xl sm:text-5xl drop-shadow-[0_6px_16px_rgba(0,0,0,0.45)]">
-                  <span>{prop.emoji}</span>
-                  <motion.span
-                    initial={{ opacity: 0, scale: 0.4 }}
-                    animate={{ opacity: [0, 0, 1, 0], scale: [0.4, 0.6, 1.45, 1.7] }}
-                    transition={{ duration: 1.15, times: [0, 0.55, 0.75, 1] }}
-                    className="absolute text-3xl"
-                  >
-                    {prop.splash}
-                  </motion.span>
-                </div>
-                <span
-                  className={`mt-1 whitespace-nowrap rounded-full bg-gradient-to-r px-2.5 py-0.5 text-[11px] font-black shadow-md ${prop.color}`}
-                >
-                  {m.senderName} → {m.targetName ?? '大家'}
-                </span>
-              </motion.div>
-            );
-          })}
-        </AnimatePresence>
-      </div>
+      {/* Coordinate-Targeted Parabolic Prop Flights + Impact Particle Bursts */}
+      {flights.map((flight) => (
+        <PropFlightVfx key={flight.msg.id} flight={flight} />
+      ))}
     </>
   );
 }

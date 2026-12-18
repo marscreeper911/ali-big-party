@@ -1,5 +1,6 @@
 import { motion } from 'framer-motion';
-import { Bot, Lightbulb, LogOut, Music, Settings, Sparkles, Volume2, X } from 'lucide-react';
+import { Bot, History, Lightbulb, LogOut, Music, Settings, Sparkles, Volume2, X } from 'lucide-react';
+import { APP_VERSION } from '../../shared/changelog';
 import type { RoomSettings } from '../../shared/types';
 
 interface SettingsModalProps {
@@ -15,6 +16,7 @@ interface SettingsModalProps {
   onVolumeChange: (v: number) => void;
   onToggleBgm: (v: boolean) => void;
   onBgmVolumeChange: (v: number) => void;
+  onOpenChangelog: () => void;
   roomSettings?: RoomSettings;
   inGame?: boolean;
   aiTakeover?: boolean;
@@ -35,6 +37,7 @@ export function SettingsModal({
   onVolumeChange,
   onToggleBgm,
   onBgmVolumeChange,
+  onOpenChangelog,
   roomSettings,
   inGame = false,
   aiTakeover = false,
@@ -58,6 +61,9 @@ export function SettingsModal({
           <div className="flex items-center gap-2">
             <Settings className="h-5 w-5 text-[#cc3628]" />
             <h3 className="font-storybook text-xl">对局设置</h3>
+            <span className="rounded-full bg-[#e9d2a3] px-2 py-0.5 text-[11px] font-black text-[#5a3518]">
+              {APP_VERSION}
+            </span>
           </div>
           <button
             type="button"
@@ -235,6 +241,24 @@ export function SettingsModal({
               </ul>
             </div>
           )}
+
+          {/* Version & Changelog Entry */}
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[#d79c3a]/55 bg-[#fffaf0] px-3.5 py-2.5 text-xs">
+            <div className="flex items-center gap-2 font-bold text-[#4a2612]">
+              <History className="h-4 w-4 text-[#d98a18]" />
+              <span>当前版本：{APP_VERSION}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenChangelog();
+              }}
+              className="ali-btn-gold rounded-lg px-3 py-1 text-xs font-black"
+            >
+              查看更新日志
+            </button>
+          </div>
 
           {inGame && onLeaveGame && (
             <div className="border-t border-[#d79c3a]/40 pt-3">

@@ -66,6 +66,7 @@ export function PlayerSeat({
 
   return (
     <motion.div
+      data-player-id={player.playerId}
       animate={
         justDamaged
           ? { x: [0, -7, 7, -4, 4, 0], scale: [1, 1.03, 0.98, 1] }
