@@ -259,12 +259,19 @@ export function GameTable({
           }
           break;
         case 'system':
-          if (evt.text.includes('的回合') && evt.actorId === view.viewerId && !playedSounds.has('turnStart')) {
+          if (
+            (evt.text.includes('的回合') || evt.text.includes('全员拿牌完毕')) &&
+            evt.actorId === view.viewerId &&
+            !playedSounds.has('turnStart')
+          ) {
             playedSounds.add('turnStart');
             onPlaySound('turnStart');
           } else if (evt.text.includes('洗混') && !playedSounds.has('shuffle')) {
             playedSounds.add('shuffle');
             onPlaySound('shuffle');
+          }
+          if (evt.text.includes('全员拿牌完毕')) {
+            setSkillBanner({ id: evt.id, text: evt.text });
           }
           break;
       }
@@ -1413,9 +1420,37 @@ export function GameTable({
           })}
         </section>
 
-        {/* M2. Flexible Center Play Stage + 2-Line Live Narrator */}
-        <section className="flex flex-1 min-h-0 flex-col items-center justify-center gap-1.5 py-1 overflow-hidden">
-          <div className="relative flex w-full items-center justify-center rounded-2xl border border-[#f5cc68]/25 bg-[#1e1008]/50 px-2.5 py-2 min-h-[112px]">
+        {/* M2. Flexible Center Play Stage + Live Progress + 2-Line Live Narrator */}
+        <section className="relative flex flex-1 min-h-0 flex-col items-center justify-center gap-1.5 py-1 overflow-hidden">
+          {/* Mobile Silky Deck-to-Hand Deal Flight Animation */}
+          <AnimatePresence>
+            {dealFlightKey > 0 && dealFlightCount > 0 && (
+              <div
+                key={`mobile-deal-burst-${dealFlightKey}`}
+                className="pointer-events-none absolute left-1/2 top-1/3 z-30 -translate-x-1/2 -translate-y-1/2"
+              >
+                {Array.from({ length: dealFlightCount }).map((_, idx) => (
+                  <motion.img
+                    key={idx}
+                    src={CARD_BACKS.game}
+                    alt=""
+                    initial={{ opacity: 0.95, x: -75, y: -18, scale: 0.48, rotate: -14 + idx * 6 }}
+                    animate={{
+                      opacity: 0,
+                      x: (idx - (dealFlightCount - 1) / 2) * 26,
+                      y: 195,
+                      scale: 0.78,
+                      rotate: 0,
+                    }}
+                    transition={{ duration: 0.48, delay: idx * 0.06, ease: [0.22, 1, 0.36, 1] }}
+                    className="absolute h-20 w-14 rounded-lg border border-[#f5cc68] shadow-xl"
+                  />
+                ))}
+              </div>
+            )}
+          </AnimatePresence>
+
+          <div className="relative flex w-full items-center justify-center rounded-2xl border border-[#f5cc68]/25 bg-[#1e1008]/50 px-2.5 py-2 min-h-[116px]">
             <span className="absolute left-2 top-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-bold text-[#ffe6a3]">
               牌堆 {view.drawPileCount}
             </span>
@@ -1427,32 +1462,60 @@ export function GameTable({
               </div>
             ) : (
               <div className="flex items-center justify-center -space-x-2">
-                {view.recentPlayed.slice(-3).map((item) => (
-                  <div key={item.id} className="flex flex-col items-center">
-                    <Card3D
-                      frontImage={item.card.frontImage}
-                      gameCard={item.card}
-                      haopaiAsWanjian={view.settings.haopaiAsWanjian}
-                      size="xs"
-                      badgeText={item.label}
-                      onClick={() =>
-                        setZoomItem({
-                          title: `${item.card.name}（${item.card.suitSymbol}${item.card.rank}）`,
-                          subtitle: `${item.actorName}${item.targetName ? ` → ${item.targetName}` : ''}${item.label ? ` · ${item.label}` : ''}`,
-                          image: getEffectiveCardImage(item.card, view.settings.haopaiAsWanjian),
-                          desc: getEffectiveCardDescription(item.card, view.settings.haopaiAsWanjian),
-                          gameCard: item.card,
-                        })
-                      }
-                    />
-                    <span className="mt-0.5 max-w-[84px] truncate rounded bg-black/75 px-1.5 text-[9px] font-bold text-[#ffe6a3]">
-                      {item.actorName}
-                    </span>
-                  </div>
-                ))}
+                <AnimatePresence mode="popLayout">
+                  {view.recentPlayed.slice(-3).map((item, idx) => {
+                    const isFromMe = item.actorId === view.viewerId;
+                    return (
+                      <motion.div
+                        key={item.id}
+                        initial={{
+                          opacity: 0,
+                          y: isFromMe ? 95 : -75,
+                          scale: 0.7,
+                          rotate: isFromMe ? -10 : 10,
+                        }}
+                        animate={{
+                          opacity: 1,
+                          y: 0,
+                          scale: 1,
+                          rotate: (idx - 1) * 3,
+                        }}
+                        exit={{ opacity: 0, scale: 0.7, y: -18 }}
+                        transition={{ type: 'spring', stiffness: 220, damping: 22, mass: 0.85 }}
+                        className="flex flex-col items-center"
+                      >
+                        <Card3D
+                          frontImage={item.card.frontImage}
+                          gameCard={item.card}
+                          haopaiAsWanjian={view.settings.haopaiAsWanjian}
+                          size="xs"
+                          badgeText={item.label}
+                          onClick={() =>
+                            setZoomItem({
+                              title: `${item.card.name}（${item.card.suitSymbol}${item.card.rank}）`,
+                              subtitle: `${item.actorName}${item.targetName ? ` → ${item.targetName}` : ''}${item.label ? ` · ${item.label}` : ''}`,
+                              image: getEffectiveCardImage(item.card, view.settings.haopaiAsWanjian),
+                              desc: getEffectiveCardDescription(item.card, view.settings.haopaiAsWanjian),
+                              gameCard: item.card,
+                            })
+                          }
+                        />
+                        <span className="mt-0.5 max-w-[84px] truncate rounded bg-black/75 px-1.5 text-[9px] font-bold text-[#ffe6a3]">
+                          {item.actorName}
+                        </span>
+                      </motion.div>
+                    );
+                  })}
+                </AnimatePresence>
               </div>
             )}
           </div>
+
+          {view.waitingMessage && !view.prompt && (
+            <div className="w-full animate-pulse truncate rounded-full border border-[#f5cc68]/65 bg-[#3a2212]/95 px-3 py-1 text-center text-[11px] font-bold text-[#ffe8a6] shadow">
+              ⏳ {view.waitingMessage}
+            </div>
+          )}
 
           {/* Mobile Compact Live Narrator (tap to open full battle log) */}
           <button
@@ -1812,48 +1875,57 @@ export function GameTable({
               </div>
             </div>
 
-            {/* Row C: Smooth Horizontal Scrollable Mobile Hand Cards */}
-            <div className="ali-scroll flex items-end gap-1.5 overflow-x-auto pb-1 pt-5 px-1">
-              {myHand.map((card) => {
-                const isSel = selectedCardIds.includes(card.id);
-                const isHinted = showPlayHints && hints.playableCardIds.includes(card.id);
-                const meta = getHandCardMeta(card);
-                return (
-                  <motion.div
-                    key={card.id}
-                    animate={{ y: isSel ? -14 : 0 }}
-                    transition={{ type: 'spring', stiffness: 300, damping: 24 }}
-                    className="shrink-0"
-                  >
-                    <Card3D
-                      frontImage={card.frontImage}
-                      gameCard={card}
-                      haopaiAsWanjian={view.settings.haopaiAsWanjian}
-                      size="mobile"
-                      selected={isSel}
-                      highlighted={isHinted}
-                      disabled={meta.disabled}
-                      badgeText={meta.badge}
-                      onClick={() => toggleCardSelection(card.id)}
-                      onZoom={() => {
-                        onPlaySound('click');
-                        setZoomItem({
-                          title: `${card.name}（${card.suitSymbol}${card.rank}${card.isEx ? ' EX' : ''}）`,
-                          subtitle:
-                            card.type === 'basic'
-                              ? '基本牌'
-                              : card.type === 'equipment'
-                              ? '装备牌'
-                              : '技能牌',
-                          image: getEffectiveCardImage(card, view.settings.haopaiAsWanjian),
-                          desc: getEffectiveCardDescription(card, view.settings.haopaiAsWanjian),
-                          gameCard: card,
-                        });
+            {/* Row C: Smooth Horizontal Scrollable Mobile Hand Cards (with silky deal-in & play-out flight!) */}
+            <div className="no-scrollbar flex items-end gap-1.5 overflow-x-auto overflow-y-hidden pb-1 pt-5 px-1">
+              <AnimatePresence initial={false}>
+                {myHand.map((card) => {
+                  const isSel = selectedCardIds.includes(card.id);
+                  const isHinted = showPlayHints && hints.playableCardIds.includes(card.id);
+                  const meta = getHandCardMeta(card);
+                  return (
+                    <motion.div
+                      key={card.id}
+                      initial={{ opacity: 0, y: -88, scale: 0.65, rotate: -8 }}
+                      animate={{ opacity: 1, y: isSel ? -14 : 0, scale: 1, rotate: 0 }}
+                      exit={{
+                        opacity: 0,
+                        y: -120,
+                        scale: 0.7,
+                        transition: { duration: 0.25, ease: [0.22, 1, 0.36, 1] },
                       }}
-                    />
-                  </motion.div>
-                );
-              })}
+                      transition={{ type: 'spring', stiffness: 260, damping: 23 }}
+                      className="shrink-0"
+                    >
+                      <Card3D
+                        frontImage={card.frontImage}
+                        gameCard={card}
+                        haopaiAsWanjian={view.settings.haopaiAsWanjian}
+                        size="mobile"
+                        selected={isSel}
+                        highlighted={isHinted}
+                        disabled={meta.disabled}
+                        badgeText={meta.badge}
+                        onClick={() => toggleCardSelection(card.id)}
+                        onZoom={() => {
+                          onPlaySound('click');
+                          setZoomItem({
+                            title: `${card.name}（${card.suitSymbol}${card.rank}${card.isEx ? ' EX' : ''}）`,
+                            subtitle:
+                              card.type === 'basic'
+                                ? '基本牌'
+                                : card.type === 'equipment'
+                                ? '装备牌'
+                                : '技能牌',
+                            image: getEffectiveCardImage(card, view.settings.haopaiAsWanjian),
+                            desc: getEffectiveCardDescription(card, view.settings.haopaiAsWanjian),
+                            gameCard: card,
+                          });
+                        }}
+                      />
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
               {myHand.length === 0 && (
                 <div className="w-full py-8 text-center text-xs text-[#b8976a]">当前手牌为空</div>
               )}

@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.4.4';
+export const APP_VERSION = 'v1.4.5';
 
 export interface ChangelogEntry {
   version: string;
@@ -8,6 +8,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v1.4.5',
+    date: '2026-12-19',
+    title: '手机端丝滑出牌/发牌动效 · 「功课」全员拿牌进度与完毕提示',
+    highlights: [
+      '手机端补齐与电脑版一致的出牌定向飞入、手牌飞出以及牌堆发牌动效',
+      '使用「功课」等全员依次拿牌的技能时，电脑与手机双端实时显示分牌进度（第 X/N 位挑牌中、剩余牌数），全员拿牌完毕后立即弹出横幅与轻快提示音通知出牌人继续操作',
+    ],
+  },
   {
     version: 'v1.4.4',
     date: '2026-12-19',

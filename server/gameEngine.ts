@@ -98,6 +98,7 @@ export class GameEngine {
   public pendingPrompt: PendingPrompt | null = null;
   public actionDeadlineAt: number | null = null;
   public actionDurationMs: number | null = null;
+  private waitingDetail: string | null = null;
   public winner: GameView['winner'] = undefined;
   public lastJudgeDisplay: GameView['lastJudgeDisplay'] = undefined;
   public destroyed = false;
@@ -1452,15 +1453,19 @@ export class GameEngine {
       await this.onLoseLastHandCard(actor);
 
       const pool = [...revealed];
-      for (const target of order) {
+      const totalPickers = order.length;
+      for (let i = 0; i < order.length; i++) {
+        const target = order[i];
         if (!target.alive || pool.length === 0 || this.checkEnd()) continue;
+        this.waitingDetail = `「功课」分牌中（第 ${i + 1}/${totalPickers} 位）：等待 ${target.name} 响应（剩余 ${pool.length} 张）`;
         const nullified = await this.askMofaChain(card, target, `对 ${target.name} 的「功课」`);
         if (nullified || !target.alive) continue;
+        this.waitingDetail = `「功课」分牌中（第 ${i + 1}/${totalPickers} 位）：等待 ${target.name} 挑牌（剩余 ${pool.length} 张）`;
         const res = await this.askPrompt({
           id: nextId('prm'),
           type: 'choose_gongke',
           targetPlayerId: target.playerId,
-          message: '「功课」：请选择获得其中 1 张牌',
+          message: `「功课」（第 ${i + 1}/${totalPickers} 位）：请选择获得其中 1 张牌`,
           gongkeCards: [...pool],
           optional: false,
         });
@@ -1474,7 +1479,13 @@ export class GameEngine {
           });
         }
       }
+      this.waitingDetail = null;
       if (pool.length > 0) this.discardCards(pool);
+      if (actor.alive && !this.checkEnd()) {
+        this.addLog('system', `✅ 「功课」全员拿牌完毕！轮到 ${actor.name} 继续出牌或结束回合。`, {
+          actorId: actor.playerId,
+        });
+      }
       return;
     }
 
@@ -2937,9 +2948,8 @@ export class GameEngine {
       players: playersView,
       prompt: promptForViewer,
       waitingForPlayerId: waitingPlayer?.playerId ?? null,
-      waitingMessage: waitingPlayer
-        ? `等待 ${waitingPlayer.name} 响应...`
-        : null,
+      waitingMessage:
+        this.waitingDetail ?? (waitingPlayer ? `等待 ${waitingPlayer.name} 响应...` : null),
       actionDeadlineAt: this.actionDeadlineAt,
       actionDurationMs: this.actionDurationMs,
       logs: [...this.logs],
