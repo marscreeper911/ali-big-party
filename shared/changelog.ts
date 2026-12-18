@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.4.5';
+export const APP_VERSION = 'v1.4.6';
 
 export interface ChangelogEntry {
   version: string;
@@ -8,6 +8,14 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v1.4.6',
+    date: '2026-12-19',
+    title: '手机版牌桌新增实体游戏牌背牌堆',
+    highlights: [
+      '手机端中央牌桌左侧新增与电脑版同款的立体卡背牌堆与金色剩余牌数徽章，视觉与发牌动效更统一',
+    ],
+  },
   {
     version: 'v1.4.5',
     date: '2026-12-19',

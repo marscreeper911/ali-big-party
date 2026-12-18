@@ -1450,65 +1450,75 @@ export function GameTable({
             )}
           </AnimatePresence>
 
-          <div className="relative flex w-full items-center justify-center rounded-2xl border border-[#f5cc68]/25 bg-[#1e1008]/50 px-2.5 py-2 min-h-[116px]">
-            <span className="absolute left-2 top-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-bold text-[#ffe6a3]">
-              牌堆 {view.drawPileCount}
-            </span>
+          <div className="relative flex w-full items-center justify-between gap-2.5 rounded-2xl border border-[#f5cc68]/25 bg-[#1e1008]/50 px-2.5 py-2 min-h-[124px]">
+            {/* Mobile Physical Draw Pile Card-Back Stack (matching Desktop!) */}
+            <div className="relative ml-0.5 flex shrink-0 flex-col items-center">
+              <div className="relative">
+                <div className="absolute -right-0.5 -bottom-0.5 h-full w-full rounded-lg border border-[#c99238]/60 bg-[#3a2212]" />
+                <Card3D frontImage="" backImage={CARD_BACKS.game} faceDown size="xs" />
+                <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#f5cc68] bg-[#2a170c] px-2 py-0.5 text-[9px] font-black text-[#ffe6a3] shadow">
+                  牌堆 {view.drawPileCount}
+                </div>
+              </div>
+            </div>
 
-            {view.recentPlayed.length === 0 ? (
-              <div className="text-center text-xs text-[#d6b47e]/80">
-                <div className="font-storybook text-base text-[#f3cf87]">阿狸梦之城牌桌</div>
-                <div className="text-[10px]">点击任意卡牌可放大查看详情</div>
-              </div>
-            ) : (
-              <div className="flex items-center justify-center -space-x-2">
-                <AnimatePresence mode="popLayout">
-                  {view.recentPlayed.slice(-3).map((item, idx) => {
-                    const isFromMe = item.actorId === view.viewerId;
-                    return (
-                      <motion.div
-                        key={item.id}
-                        initial={{
-                          opacity: 0,
-                          y: isFromMe ? 95 : -75,
-                          scale: 0.7,
-                          rotate: isFromMe ? -10 : 10,
-                        }}
-                        animate={{
-                          opacity: 1,
-                          y: 0,
-                          scale: 1,
-                          rotate: (idx - 1) * 3,
-                        }}
-                        exit={{ opacity: 0, scale: 0.7, y: -18 }}
-                        transition={{ type: 'spring', stiffness: 220, damping: 22, mass: 0.85 }}
-                        className="flex flex-col items-center"
-                      >
-                        <Card3D
-                          frontImage={item.card.frontImage}
-                          gameCard={item.card}
-                          haopaiAsWanjian={view.settings.haopaiAsWanjian}
-                          size="xs"
-                          badgeText={item.label}
-                          onClick={() =>
-                            setZoomItem({
-                              title: `${item.card.name}（${item.card.suitSymbol}${item.card.rank}）`,
-                              subtitle: `${item.actorName}${item.targetName ? ` → ${item.targetName}` : ''}${item.label ? ` · ${item.label}` : ''}`,
-                              image: getEffectiveCardImage(item.card, view.settings.haopaiAsWanjian),
-                              desc: getEffectiveCardDescription(item.card, view.settings.haopaiAsWanjian),
-                              gameCard: item.card,
-                            })
-                          }
-                        />
-                        <span className="mt-0.5 max-w-[84px] truncate rounded bg-black/75 px-1.5 text-[9px] font-bold text-[#ffe6a3]">
-                          {item.actorName}
-                        </span>
-                      </motion.div>
-                    );
-                  })}
-                </AnimatePresence>
-              </div>
-            )}
+            {/* Mobile Active Played Cards Stage */}
+            <div className="flex flex-1 min-w-0 items-center justify-center">
+              {view.recentPlayed.length === 0 ? (
+                <div className="text-center text-xs text-[#d6b47e]/80">
+                  <div className="font-storybook text-base text-[#f3cf87]">阿狸梦之城牌桌</div>
+                  <div className="text-[10px]">点击任意卡牌可放大查看详情</div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-center -space-x-3">
+                  <AnimatePresence mode="popLayout">
+                    {view.recentPlayed.slice(-3).map((item, idx) => {
+                      const isFromMe = item.actorId === view.viewerId;
+                      return (
+                        <motion.div
+                          key={item.id}
+                          initial={{
+                            opacity: 0,
+                            y: isFromMe ? 95 : -75,
+                            scale: 0.7,
+                            rotate: isFromMe ? -10 : 10,
+                          }}
+                          animate={{
+                            opacity: 1,
+                            y: 0,
+                            scale: 1,
+                            rotate: (idx - 1) * 3,
+                          }}
+                          exit={{ opacity: 0, scale: 0.7, y: -18 }}
+                          transition={{ type: 'spring', stiffness: 220, damping: 22, mass: 0.85 }}
+                          className="flex flex-col items-center"
+                        >
+                          <Card3D
+                            frontImage={item.card.frontImage}
+                            gameCard={item.card}
+                            haopaiAsWanjian={view.settings.haopaiAsWanjian}
+                            size="xs"
+                            badgeText={item.label}
+                            onClick={() =>
+                              setZoomItem({
+                                title: `${item.card.name}（${item.card.suitSymbol}${item.card.rank}）`,
+                                subtitle: `${item.actorName}${item.targetName ? ` → ${item.targetName}` : ''}${item.label ? ` · ${item.label}` : ''}`,
+                                image: getEffectiveCardImage(item.card, view.settings.haopaiAsWanjian),
+                                desc: getEffectiveCardDescription(item.card, view.settings.haopaiAsWanjian),
+                                gameCard: item.card,
+                              })
+                            }
+                          />
+                          <span className="mt-0.5 max-w-[78px] truncate rounded bg-black/75 px-1.5 text-[9px] font-bold text-[#ffe6a3]">
+                            {item.actorName}
+                          </span>
+                        </motion.div>
+                      );
+                    })}
+                  </AnimatePresence>
+                </div>
+              )}
+            </div>
           </div>
 
           {view.waitingMessage && !view.prompt && (
